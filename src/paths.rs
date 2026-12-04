@@ -94,15 +94,38 @@ impl AppPaths {
 }
 
 /// Resolves the persistent executable path for `.desktop` and URI registration.
-/// When running inside an AppImage, prefers `$APPIMAGE` over the ephemeral `/tmp/.mount_*` path.
+/// When running inside an AppImage, verifies `current_exe` resides inside `$APPDIR` (or `/tmp/.mount_`)
+/// so `$APPIMAGE` inherited from an unrelated parent AppImage IDE/terminal never hijacks registration.
 pub fn self_executable_path() -> Result<PathBuf> {
-    if let Some(appimage) = std::env::var_os("APPIMAGE") {
-        let p = PathBuf::from(appimage);
-        if !p.as_os_str().is_empty() {
-            return Ok(fs::canonicalize(&p).unwrap_or(p));
-        }
+    let exe = std::env::current_exe()?;
+    if let Some(resolved) = resolve_appimage_or_exe(
+        &exe,
+        std::env::var_os("APPIMAGE").map(PathBuf::from).as_deref(),
+        std::env::var_os("APPDIR").map(PathBuf::from).as_deref(),
+    ) {
+        return Ok(resolved);
     }
-    Ok(std::env::current_exe()?)
+    Ok(exe)
+}
+
+fn resolve_appimage_or_exe(
+    current_exe: &Path,
+    appimage_env: Option<&Path>,
+    appdir_env: Option<&Path>,
+) -> Option<PathBuf> {
+    let appimage = appimage_env.filter(|p| !p.as_os_str().is_empty())?;
+    let exe_str = current_exe.to_string_lossy();
+    let inside_mount = appdir_env
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(|d| current_exe.starts_with(d))
+        .unwrap_or(false)
+        || exe_str.contains("/.mount_");
+
+    if inside_mount {
+        Some(fs::canonicalize(appimage).unwrap_or_else(|_| appimage.to_path_buf()))
+    } else {
+        None
+    }
 }
 
 /// Converts an absolute (or relative) Linux path into a Wine `Z:\...` path.
@@ -128,5 +151,23 @@ mod tests {
     fn converts_linux_path_to_wine_z_drive() {
         let p = Path::new("/home/user/Places/MyGame.rbxl");
         assert_eq!(linux_to_wine_path(p), r"Z:\home\user\Places\MyGame.rbxl");
+    }
+
+    #[test]
+    fn resolves_appimage_only_when_running_inside_appdir() {
+        let mounted_exe = Path::new("/tmp/.mount_LinbloXXXXXX/usr/bin/linblox-studio");
+        let host_exe = Path::new("/usr/local/bin/linblox-studio");
+        let appimg = Path::new("/opt/Linblox-Studio-x86_64.AppImage");
+        let appdir = Path::new("/tmp/.mount_LinbloXXXXXX");
+
+        assert_eq!(
+            resolve_appimage_or_exe(mounted_exe, Some(appimg), Some(appdir)),
+            Some(appimg.to_path_buf())
+        );
+        // Inherited $APPIMAGE from parent IDE/terminal must be ignored for host binaries:
+        assert_eq!(
+            resolve_appimage_or_exe(host_exe, Some(appimg), Some(appdir)),
+            None
+        );
     }
 }

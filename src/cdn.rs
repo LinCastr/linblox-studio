@@ -132,7 +132,9 @@ pub fn scan_installer_package_dirs(bytes: &[u8]) -> Option<BTreeMap<String, Stri
             if bytes[i] == 0 && i >= 2 && bytes[i - 1] == b'}' && bytes[i - 2] == b'"' {
                 if let Ok(raw_map) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes[s..i])
                 {
-                    if raw_map.keys().any(|k| k.ends_with(".zip")) {
+                    if raw_map.contains_key("RobloxStudio.zip")
+                        && raw_map.keys().any(|k| k.ends_with(".zip"))
+                    {
                         let normalized = raw_map
                             .into_iter()
                             .map(|(k, v)| {
@@ -311,7 +313,7 @@ pub fn extract_roblox_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
             continue;
         };
 
-        let out_path = dest_dir.join(rel_path);
+        let out_path = resolve_case_insensitive_dest(dest_dir, &rel_path);
         if is_dir_hint {
             fs::create_dir_all(&out_path)?;
         } else {
@@ -325,6 +327,35 @@ pub fn extract_roblox_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Resolves each path component against existing case-variant directories in `base` so
+/// Windows archives/overlays with inconsistent directory casing merge cleanly on ext4/btrfs.
+pub fn resolve_case_insensitive_dest(base: &Path, rel: &Path) -> PathBuf {
+    let mut cur = base.to_path_buf();
+    for comp in rel.components() {
+        let Component::Normal(target_os) = comp else {
+            continue;
+        };
+        let target_str = target_os.to_string_lossy();
+        let exact = cur.join(target_os);
+        if exact.exists() {
+            cur = exact;
+            continue;
+        }
+        let matched = fs::read_dir(&cur).ok().and_then(|entries| {
+            entries.flatten().find_map(|e| {
+                let name = e.file_name();
+                if name.to_string_lossy().eq_ignore_ascii_case(&target_str) {
+                    Some(cur.join(name))
+                } else {
+                    None
+                }
+            })
+        });
+        cur = matched.unwrap_or(exact);
+    }
+    cur
 }
 
 /// Resolves target version, downloads & verifies all Studio packages in parallel, extracts them,
@@ -613,5 +644,25 @@ mod tests {
         let map = scan_installer_package_dirs(&blob).expect("should locate JSON");
         assert_eq!(map.get("ApplicationConfig.zip").map(String::as_str), Some("ApplicationConfig"));
         assert_eq!(map.get("RobloxStudio.zip").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn merges_case_variant_directories_on_case_sensitive_fs() {
+        let tmp = std::env::temp_dir().join(format!("linblox_case_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("ExtraContent").join("LuaPackages")).unwrap();
+
+        let resolved = resolve_case_insensitive_dest(
+            &tmp,
+            Path::new("extracontent/luapackages/Packages/Init.lua"),
+        );
+        assert_eq!(
+            resolved,
+            tmp.join("ExtraContent")
+                .join("LuaPackages")
+                .join("Packages")
+                .join("Init.lua")
+        );
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
