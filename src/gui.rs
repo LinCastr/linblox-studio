@@ -279,10 +279,17 @@ fn build_main_window(app: &adw::Application, rt: Arc<Runtime>, paths: AppPaths) 
         .show_apply_button(true)
         .build();
 
+    let watch_sync_switch = adw::SwitchRow::builder()
+        .title("Continuous Luau Auto-Sync (Linux inotify)")
+        .subtitle("Automatically rebuilds .rbxlx & pushes saved src/**/*.luau scripts to Studio")
+        .active(config.borrow().ai.watch_live_sync)
+        .build();
+
     ai_cfg_group.add(&provider_combo);
     ai_cfg_group.add(&ai_model_entry);
     ai_cfg_group.add(&ai_url_entry);
     ai_cfg_group.add(&ai_key_entry);
+    ai_cfg_group.add(&watch_sync_switch);
     ai_box.append(&ai_cfg_group);
 
     let prompt_group = adw::PreferencesGroup::builder()
@@ -1108,6 +1115,17 @@ fn build_main_window(app: &adw::Application, rt: Arc<Runtime>, paths: AppPaths) 
             let _ = cfg.save(&paths);
             *bridge_state.ai_settings.write().unwrap() = cfg.ai.clone();
             toast_overlay.add_toast(adw::Toast::new("Saved API key"));
+        });
+    }
+    {
+        let config = config.clone();
+        let paths = paths.clone();
+        let bridge_state = bridge_state.clone();
+        watch_sync_switch.connect_active_notify(move |sw| {
+            let mut cfg = config.borrow_mut();
+            cfg.ai.watch_live_sync = sw.is_active();
+            let _ = cfg.save(&paths);
+            *bridge_state.ai_settings.write().unwrap() = cfg.ai.clone();
         });
     }
 

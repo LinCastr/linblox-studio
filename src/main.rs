@@ -10,6 +10,7 @@ mod gui;
 mod paths;
 mod plugin;
 mod rbxlx;
+mod watcher;
 mod wine;
 
 use crate::ai::generate_blueprint_from_prompt;
@@ -106,6 +107,11 @@ enum AiCommands {
         /// Path to the project directory (containing `linblox.project.json`)
         project_dir: PathBuf,
     },
+    /// Continuously watch `src/**/*.luau` via Linux `inotify`, auto-rebuild `.rbxlx`, and serve live changes to Studio
+    Watch {
+        /// Path to the project directory (containing `linblox.project.json`)
+        project_dir: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -186,6 +192,21 @@ fn main() -> Result<()> {
                     rbxlx_path.display()
                 );
                 Ok(())
+            }
+            AiCommands::Watch { project_dir } => {
+                let mut ai_cfg = config.ai.clone();
+                ai_cfg.watch_live_sync = true;
+                let _ = install_studio_ai_plugin(&paths, ai_cfg.bridge_port);
+                let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
+                println!(
+                    "✓ Watching '{}' ({}) via kernel inotify on http://127.0.0.1:{}",
+                    bp.name,
+                    rbxlx_path.display(),
+                    ai_cfg.bridge_port
+                );
+                let state = BridgeState::new(ai_cfg.clone(), Some(project_dir));
+                *state.latest_blueprint.write().unwrap() = Some(bp);
+                rt.block_on(run_bridge_server(ai_cfg.bridge_port, state))
             }
         },
         Commands::Serve { project } => {

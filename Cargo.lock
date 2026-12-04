@@ -1146,6 +1146,7 @@ dependencies = [
  "futures-util",
  "gtk4",
  "libadwaita",
+ "libc",
  "md-5",
  "reqwest",
  "serde",

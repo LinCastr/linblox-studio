@@ -1,19 +1,25 @@
 use crate::ai::generate_blueprint_from_prompt;
 use crate::config::AiSettings;
-use crate::rbxlx::{rebuild_project_from_disk, ScriptSpec};
+use crate::rbxlx::{rebuild_project_from_disk, GameBlueprint, ScriptSpec};
+use crate::watcher::watch_project_luau_dir;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinHandle;
 
 #[derive(Debug, Clone)]
 pub struct BridgeState {
     pub ai_settings: Arc<RwLock<AiSettings>>,
     pub active_project_dir: Arc<RwLock<Option<PathBuf>>>,
+    pub sync_revision: Arc<AtomicU64>,
+    pub latest_blueprint: Arc<RwLock<Option<GameBlueprint>>>,
 }
 
 impl BridgeState {
@@ -21,6 +27,8 @@ impl BridgeState {
         Self {
             ai_settings: Arc::new(RwLock::new(settings)),
             active_project_dir: Arc::new(RwLock::new(active_project)),
+            sync_revision: Arc::new(AtomicU64::new(0)),
+            latest_blueprint: Arc::new(RwLock::new(None)),
         }
     }
 }
@@ -42,7 +50,8 @@ struct ExportScriptsRequest {
     shared_modules: Vec<ScriptSpec>,
 }
 
-/// Runs the local HTTP AI & Project Sync Bridge (`http://127.0.0.1:<port>`) consumed by `LinbloxAI.rbxmx`.
+/// Runs the local HTTP AI & Project Sync Bridge (`http://127.0.0.1:<port>`) consumed by `LinbloxAI.rbxmx`,
+/// alongside a supervised `inotify` watcher that auto-rebuilds and queues Luau changes on file save.
 pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
     let addr = format!("127.0.0.1:{port}");
     let listener = match TcpListener::bind(&addr).await {
@@ -54,6 +63,9 @@ pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
     };
     tracing::info!("Linblox AI Studio Bridge listening on http://{addr}");
 
+    // Spawn supervisor that attaches kernel `inotify` watcher whenever `active_project_dir` is set.
+    tokio::spawn(supervise_inotify_watcher(state.clone()));
+
     loop {
         let Ok((stream, _peer)) = listener.accept().await else {
             continue;
@@ -62,6 +74,37 @@ pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
         tokio::spawn(async move {
             let _ = handle_connection(stream, st).await;
         });
+    }
+}
+
+async fn supervise_inotify_watcher(state: BridgeState) {
+    let mut watched_dir: Option<PathBuf> = None;
+    let mut watch_task: Option<JoinHandle<()>> = None;
+
+    loop {
+        let enabled = state.ai_settings.read().unwrap().watch_live_sync;
+        let desired = if enabled {
+            state.active_project_dir.read().unwrap().clone()
+        } else {
+            None
+        };
+
+        if desired != watched_dir {
+            if let Some(handle) = watch_task.take() {
+                handle.abort();
+            }
+            watched_dir = desired.clone();
+
+            if let Some(dir) = desired {
+                let rev = state.sync_revision.clone();
+                let latest = state.latest_blueprint.clone();
+                watch_task = Some(tokio::spawn(async move {
+                    let _ = watch_project_luau_dir(dir, rev, latest).await;
+                }));
+            }
+        }
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
@@ -89,7 +132,8 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
     let first_line = header_str.lines().next().unwrap_or("");
     let mut parts = first_line.split_whitespace();
     let method = parts.next().unwrap_or("GET");
-    let path = parts.next().unwrap_or("/");
+    let raw_target = parts.next().unwrap_or("/");
+    let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
 
     let content_length = header_str
         .lines()
@@ -128,7 +172,36 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                 "ok": true,
                 "provider": settings.provider,
                 "model": settings.model,
+                "watch_live_sync": settings.watch_live_sync,
+                "revision": state.sync_revision.load(Ordering::SeqCst),
                 "active_project": proj,
+            });
+            write_json_response(&mut stream, 200, &payload.to_string()).await?;
+        }
+        ("GET", "/poll-sync") => {
+            let since = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("since="))
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            let current_rev = state.sync_revision.load(Ordering::SeqCst);
+            let bp_opt = if current_rev > since {
+                state.latest_blueprint.read().unwrap().clone()
+            } else {
+                None
+            };
+            if let Some(bp) = bp_opt {
+                let payload = json!({
+                    "changed": true,
+                    "revision": current_rev,
+                    "blueprint": bp,
+                });
+                write_json_response(&mut stream, 200, &payload.to_string()).await?;
+                return Ok(());
+            }
+            let payload = json!({
+                "changed": false,
+                "revision": current_rev,
             });
             write_json_response(&mut stream, 200, &payload.to_string()).await?;
         }
@@ -174,6 +247,7 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             };
             match rebuild_project_from_disk(&proj_dir) {
                 Ok((bp, _rbxlx)) => {
+                    *state.latest_blueprint.write().unwrap() = Some(bp.clone());
                     write_json_response(&mut stream, 200, &serde_json::to_string(&bp)?).await?;
                 }
                 Err(e) => {

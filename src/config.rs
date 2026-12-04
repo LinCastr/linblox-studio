@@ -112,6 +112,7 @@ pub struct AiSettings {
     pub base_url: String,
     pub bridge_port: u16,
     pub auto_install_plugin: bool,
+    pub watch_live_sync: bool,
 }
 
 impl Default for AiSettings {
@@ -123,6 +124,7 @@ impl Default for AiSettings {
             base_url: "http://127.0.0.1:11434".to_string(),
             bridge_port: 44871,
             auto_install_plugin: true,
+            watch_live_sync: true,
         }
     }
 }

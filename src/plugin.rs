@@ -151,7 +151,8 @@ end
 
 local genBtn = makeButton(4, "Generate into Current Place (AI)", Color3.fromRGB(0, 132, 255))
 local syncBtn = makeButton(5, "Sync Luau Scripts from Linux Project", Color3.fromRGB(46, 160, 67))
-local exportBtn = makeButton(6, "Export Place Scripts to Linux Disk", Color3.fromRGB(90, 96, 115))
+local autoWatchBtn = makeButton(6, "Auto-Sync on Linux Save (inotify): OFF", Color3.fromRGB(72, 82, 110))
+local exportBtn = makeButton(7, "Export Place Scripts to Linux Disk", Color3.fromRGB(90, 96, 115))
 
 toggleBtn.Click:Connect(function()
 	dock.Enabled = not dock.Enabled
@@ -373,6 +374,49 @@ syncBtn.MouseButton1Click:Connect(function()
 		}}, false)
 		statusLbl.Text = "Synced Luau scripts from '" .. tostring(bp.name) .. "'!"
 	end)
+end)
+
+local autoWatching = false
+local lastSyncRevision = 0
+
+autoWatchBtn.MouseButton1Click:Connect(function()
+	autoWatching = not autoWatching
+	if autoWatching then
+		autoWatchBtn.Text = "Auto-Sync on Linux Save (inotify): ON"
+		autoWatchBtn.BackgroundColor3 = Color3.fromRGB(28, 150, 115)
+		statusLbl.Text = "Watching Linux `src/**/*.luau` via kernel inotify..."
+		task.spawn(function()
+			while autoWatching do
+				local ok, resp = pcall(function()
+					return HttpService:RequestAsync({{
+						Url = BRIDGE_URL .. "/poll-sync?since=" .. tostring(lastSyncRevision),
+						Method = "GET"
+					}})
+				end)
+				if ok and resp.StatusCode == 200 then
+					local data = HttpService:JSONDecode(resp.Body)
+					if data.revision then
+						lastSyncRevision = data.revision
+					end
+					if data.changed and data.blueprint then
+						local bp = data.blueprint
+						applyBlueprint({{
+							remotes = bp.remotes,
+							shared_modules = bp.shared_modules,
+							server_scripts = bp.server_scripts,
+							client_scripts = bp.client_scripts
+						}}, false)
+						statusLbl.Text = "Hot-reloaded Luau save (rev " .. tostring(lastSyncRevision) .. ")!"
+					end
+				end
+				task.wait(1.0)
+			end
+		end)
+	else
+		autoWatchBtn.Text = "Auto-Sync on Linux Save (inotify): OFF"
+		autoWatchBtn.BackgroundColor3 = Color3.fromRGB(72, 82, 110)
+		statusLbl.Text = "Auto-sync paused."
+	end
 end)
 
 exportBtn.MouseButton1Click:Connect(function()
