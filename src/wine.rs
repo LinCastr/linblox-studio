@@ -1,0 +1,611 @@
+use crate::cdn::{download_url_to_file, ProgressCallback, ProgressEvent};
+use crate::config::{AppConfig, Renderer, WineSource};
+use crate::gpu::{detect_gpus, gpu_env_overrides, select_gpu};
+use crate::paths::{linux_to_wine_path, AppPaths};
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tar::Archive;
+use xz2::read::XzDecoder;
+
+#[derive(Debug, Clone)]
+pub struct WineBins {
+    pub wine: PathBuf,
+    pub wineboot: PathBuf,
+    pub wineserver: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+impl WineBins {
+    pub fn from_system() -> Result<Self> {
+        let wine = which_bin("wine")
+            .context("System `wine` not found on PATH. Install Wine (`sudo pacman -S wine`) or switch Wine Runner to Patched Studio Wine (Kombucha).")?;
+        let dir = wine.parent().unwrap_or_else(|| Path::new("/usr/bin"));
+        Ok(Self {
+            wineboot: dir.join("wineboot"),
+            wineserver: dir.join("wineserver"),
+            wine,
+        })
+    }
+
+    pub fn from_root(root: &Path) -> Result<Self> {
+        let wine = root.join("bin").join("wine");
+        if !wine.exists() {
+            bail!("Wine executable not found at {}", wine.display());
+        }
+        Ok(Self {
+            wineboot: root.join("bin").join("wineboot"),
+            wineserver: root.join("bin").join("wineserver"),
+            wine,
+        })
+    }
+
+    pub fn version_string(&self) -> String {
+        Command::new(&self.wine)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_else(|| "unknown".to_string())
+    }
+}
+
+/// Synchronously resolves currently available Wine binaries for the active configuration
+/// (falling back to system Wine if Kombucha hasn't been downloaded yet).
+pub fn resolve_local_wine_bins(paths: &AppPaths, config: &AppConfig) -> Result<WineBins> {
+    match config.wine_source {
+        WineSource::System => WineBins::from_system(),
+        WineSource::Custom => WineBins::from_root(Path::new(config.custom_wine_root.trim())),
+        WineSource::Kombucha => {
+            let link = paths.runners_dir.join("kombucha-current");
+            if link.join("bin/wine").exists() {
+                WineBins::from_root(&link)
+            } else {
+                WineBins::from_system()
+            }
+        }
+    }
+}
+
+fn which_bin(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Resolves Wine binaries (downloading Kombucha patched Wine if configured and not yet cached).
+pub async fn resolve_wine_bins(
+    client: &reqwest::Client,
+    paths: &AppPaths,
+    config: &AppConfig,
+    on_progress: Option<ProgressCallback>,
+) -> Result<(WineBins, Option<String>)> {
+    match config.wine_source {
+        WineSource::System => Ok((WineBins::from_system()?, None)),
+        WineSource::Custom => {
+            let root = PathBuf::from(config.custom_wine_root.trim());
+            Ok((WineBins::from_root(&root)?, None))
+        }
+        WineSource::Kombucha => {
+            let current_link = paths.runners_dir.join("kombucha-current");
+            if current_link.join("bin/wine").exists() {
+                let tag = fs::read_link(&current_link)
+                    .ok()
+                    .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()));
+                return Ok((WineBins::from_root(&current_link)?, tag));
+            }
+
+            if let Some(cb) = &on_progress {
+                cb(ProgressEvent {
+                    stage: "Fetching Patched Wine".into(),
+                    detail: "Querying latest Kombucha Studio Wine release...".into(),
+                    fraction: 0.75,
+                });
+            }
+
+            let rel: GithubRelease = client
+                .get("https://api.github.com/repos/vinegarhq/kombucha/releases/latest")
+                .header("User-Agent", "rblx-studio-linux/0.1")
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+
+            let asset = rel
+                .assets
+                .iter()
+                .find(|a| a.name.ends_with(".tar.xz"))
+                .context("No .tar.xz asset found in Kombucha release")?;
+
+            let archive_path = paths.cache_dir.join(&asset.name);
+            if !archive_path.exists() {
+                if let Some(cb) = &on_progress {
+                    cb(ProgressEvent {
+                        stage: "Downloading Patched Wine".into(),
+                        detail: format!("Downloading {}...", asset.name),
+                        fraction: 0.80,
+                    });
+                }
+                let tmp = archive_path.with_extension("part");
+                download_url_to_file(client, &asset.browser_download_url, &tmp).await?;
+                tokio::fs::rename(&tmp, &archive_path).await?;
+            }
+
+            let dest_dir = paths.runners_dir.join(format!("kombucha-{}", rel.tag_name));
+            if !dest_dir.join("bin/wine").exists() {
+                if let Some(cb) = &on_progress {
+                    cb(ProgressEvent {
+                        stage: "Extracting Patched Wine".into(),
+                        detail: format!("Unpacking Kombucha {}...", rel.tag_name),
+                        fraction: 0.86,
+                    });
+                }
+                let archive_clone = archive_path.clone();
+                let dest_clone = dest_dir.clone();
+                tokio::task::spawn_blocking(move || extract_tar_xz(&archive_clone, &dest_clone))
+                    .await??;
+            }
+
+            let _ = fs::remove_file(&current_link);
+            std::os::unix::fs::symlink(&dest_dir, &current_link)?;
+
+            Ok((WineBins::from_root(&current_link)?, Some(rel.tag_name)))
+        }
+    }
+}
+
+fn extract_tar_xz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
+    fs::create_dir_all(dest_dir)?;
+    let f = File::open(archive_path)?;
+    let xz = XzDecoder::new(f);
+    let mut archive = Archive::new(xz);
+
+    // Strip top-level folder if tarball wraps `bin/`, `lib/`, `share/` inside a single root dir.
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let raw_path = entry.path()?.into_owned();
+        let comps: Vec<_> = raw_path.components().collect();
+        let rel: PathBuf = if comps.len() > 1
+            && !matches!(
+                comps[0].as_os_str().to_str(),
+                Some("bin" | "lib" | "lib64" | "share")
+            ) {
+            comps[1..].iter().collect()
+        } else {
+            comps.iter().collect()
+        };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        entry.unpack(dest_dir.join(rel))?;
+    }
+    Ok(())
+}
+
+/// Builds the complete Wine environment table for running Studio and prefix tools.
+pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+
+    env.insert(
+        "WINEPREFIX".to_string(),
+        paths.prefix_dir.to_string_lossy().to_string(),
+    );
+    env.insert("WINEARCH".to_string(), "win64".to_string());
+
+    // Keep `winebrowser.exe` enabled so clicking "Log in via Browser" opens native Linux browser!
+    let dll_overrides = if config.renderer.uses_dxvk() {
+        "d3d11,dxgi,d3d10core,d3d9=n;dxdiagn,winemenubuilder.exe,mscoree,mshtml="
+    } else {
+        "dxdiagn,winemenubuilder.exe,mscoree,mshtml="
+    };
+    env.insert("WINEDLLOVERRIDES".to_string(), dll_overrides.to_string());
+
+    if config.debug_logs {
+        env.insert("WINEDEBUG".to_string(), "warn+all,warn+debugstr".to_string());
+    } else {
+        env.insert(
+            "WINEDEBUG".to_string(),
+            "fixme-all,err-kerberos,err-ntlm,err-combase,warn+debugstr".to_string(),
+        );
+    }
+    env.insert("XR_LOADER_DEBUG".to_string(), "none".to_string());
+
+    match config.renderer {
+        Renderer::Dxvk => {
+            env.insert(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
+                "--in-process-gpu --use-angle=vulkan".to_string(),
+            );
+            env.insert("WINE_D3D_CONFIG".to_string(), "renderer=vulkan".to_string());
+            env.insert(
+                "DXVK_STATE_CACHE_PATH".to_string(),
+                paths.dxvk_cache_dir.to_string_lossy().to_string(),
+            );
+            env.insert("DXVK_LOG_PATH".to_string(), "none".to_string());
+            if !config.debug_logs {
+                env.insert("DXVK_LOG_LEVEL".to_string(), "warn".to_string());
+            }
+        }
+        Renderer::Vulkan => {
+            env.insert(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
+                "--in-process-gpu --use-angle=vulkan".to_string(),
+            );
+            env.insert("WINE_D3D_CONFIG".to_string(), "renderer=vulkan".to_string());
+        }
+        Renderer::D3d11 | Renderer::OpenGl => {
+            env.insert(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
+                "--in-process-gpu --use-angle=gl".to_string(),
+            );
+            env.insert("WINE_D3D_CONFIG".to_string(), "renderer=gl".to_string());
+        }
+    }
+
+    // Hybrid GPU PRIME selection (e.g., Intel UHD + NVIDIA RTX 3050).
+    let gpus = detect_gpus();
+    if let Some(chosen_gpu) = select_gpu(&gpus, &config.gpu_mode) {
+        for (k, v) in gpu_env_overrides(chosen_gpu) {
+            env.insert(k, v);
+        }
+    }
+
+    // User custom env vars override defaults.
+    for (k, v) in &config.env {
+        env.insert(k.clone(), v.clone());
+    }
+
+    env
+}
+
+/// Ensures the 64-bit Wine prefix is initialized and Studio shell folders / registry keys are configured.
+pub async fn prepare_prefix(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    let first_init = !paths.prefix_dir.join("system.reg").exists();
+    fs::create_dir_all(&paths.prefix_dir)?;
+    fs::create_dir_all(&paths.appdata_dir)?;
+
+    let env = build_wine_env(paths, config);
+
+    if first_init {
+        if let Some(cb) = &on_progress {
+            cb(ProgressEvent {
+                stage: "Initializing Wine Prefix".into(),
+                detail: "Creating dedicated 64-bit Wine prefix (first-time setup)...".into(),
+                fraction: 0.92,
+            });
+        }
+
+        run_wine_tool(&bins.wineboot, &["-i"], &env)
+            .await
+            .context("Failed to initialize Wine prefix via wineboot")?;
+
+        // Map Local AppData, Documents, and Pictures to persistent host XDG folders.
+        let appdata_win = linux_to_wine_path(&paths.appdata_dir);
+        let _ = reg_add(
+            bins,
+            &env,
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            "Local AppData",
+            "REG_SZ",
+            &appdata_win,
+        )
+        .await;
+
+        if let Some(docs) = dirs::document_dir() {
+            let _ = reg_add(
+                bins,
+                &env,
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                "Personal",
+                "REG_SZ",
+                &linux_to_wine_path(&docs),
+            )
+            .await;
+        }
+        if let Some(pics) = dirs::picture_dir() {
+            let _ = reg_add(
+                bins,
+                &env,
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                "My Pictures",
+                "REG_SZ",
+                &linux_to_wine_path(&pics),
+            )
+            .await;
+        }
+    }
+
+    // Apply custom DPI override if requested.
+    if let Some(dpi) = config.dpi_scale {
+        let _ = reg_add(
+            bins,
+            &env,
+            r"HKCU\Control Panel\Desktop",
+            "LogPixels",
+            "REG_DWORD",
+            &dpi.to_string(),
+        )
+        .await;
+    }
+
+    // Set non-LIVE Studio channel registry key if specified.
+    let ch = config.channel.trim();
+    if !ch.is_empty() && !ch.eq_ignore_ascii_case("LIVE") {
+        let _ = reg_add(
+            bins,
+            &env,
+            r"HKCU\Software\ROBLOX Corporation\Environments\RobloxStudio\Channel",
+            "www.roblox.com",
+            "REG_SZ",
+            ch,
+        )
+        .await;
+    }
+
+    Ok(())
+}
+
+async fn reg_add(
+    bins: &WineBins,
+    env: &BTreeMap<String, String>,
+    key: &str,
+    value_name: &str,
+    reg_type: &str,
+    data: &str,
+) -> Result<()> {
+    run_wine_tool(
+        &bins.wine,
+        &[
+            "reg",
+            "add",
+            key,
+            "/v",
+            value_name,
+            "/t",
+            reg_type,
+            "/d",
+            data,
+            "/f",
+        ],
+        env,
+    )
+    .await
+}
+
+async fn run_wine_tool(
+    bin: &Path,
+    args: &[&str],
+    env: &BTreeMap<String, String>,
+) -> Result<()> {
+    let status = tokio::process::Command::new(bin)
+        .args(args)
+        .envs(env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .with_context(|| format!("Failed to spawn {}", bin.display()))?;
+
+    if !status.success() {
+        bail!("{} {:?} exited with {}", bin.display(), args, status);
+    }
+    Ok(())
+}
+
+/// Translates CLI / `.desktop` arguments (`roblox-studio:...`, `roblox-studio-auth:...`, or local `.rbxl` files)
+/// into arguments understood by `RobloxStudioBeta.exe`.
+pub fn translate_studio_args(raw_args: &[String]) -> (Vec<String>, bool) {
+    let mut out = Vec::with_capacity(raw_args.len());
+    let mut is_auth_callback = false;
+
+    for arg in raw_args {
+        let trimmed = arg.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with("roblox-studio-auth:") {
+            is_auth_callback = true;
+            out.push(trimmed.to_string());
+        } else if trimmed.starts_with("roblox-studio:") || trimmed.starts_with('-') {
+            out.push(trimmed.to_string());
+        } else if let Some(file_uri) = trimmed.strip_prefix("file://") {
+            let decoded = url_percent_decode(file_uri);
+            out.push(linux_to_wine_path(Path::new(&decoded)));
+        } else {
+            let p = Path::new(trimmed);
+            if p.exists()
+                || trimmed.ends_with(".rbxl")
+                || trimmed.ends_with(".rbxlx")
+                || trimmed.ends_with(".rbxm")
+                || trimmed.ends_with(".rbxmx")
+            {
+                out.push(linux_to_wine_path(p));
+            } else {
+                out.push(trimmed.to_string());
+            }
+        }
+    }
+
+    (out, is_auth_callback)
+}
+
+fn url_percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Launches `RobloxStudioBeta.exe` inside the configured Wine prefix, logging output to `studio-latest.log`.
+pub fn spawn_studio_process(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    guid: &str,
+    raw_args: &[String],
+) -> Result<std::process::Child> {
+    let studio_exe = paths.studio_exe(guid);
+    if !studio_exe.exists() {
+        bail!(
+            "RobloxStudioBeta.exe not found at {}. Run installation first.",
+            studio_exe.display()
+        );
+    }
+
+    let env = build_wine_env(paths, config);
+    let (translated_args, is_auth_callback) = translate_studio_args(raw_args);
+
+    fs::create_dir_all(&paths.logs_dir)?;
+    let log_path = if is_auth_callback {
+        paths.logs_dir.join("studio-auth.log")
+    } else {
+        paths.logs_dir.join("studio-latest.log")
+    };
+    let log_file = File::create(&log_path)?;
+    let log_err = log_file.try_clone()?;
+
+    let mut cmd = Command::new(&bins.wine);
+    cmd.current_dir(paths.version_dir(guid));
+    cmd.envs(&env);
+
+    // Do not wrap `roblox-studio-auth:` callbacks in a separate virtual desktop so Wine IPC
+    // delivers the OAuth token directly to the running Studio window.
+    if config.virtual_desktop && !is_auth_callback {
+        let res = if config.virtual_desktop_res.trim().is_empty() {
+            "1920x1080"
+        } else {
+            config.virtual_desktop_res.trim()
+        };
+        cmd.arg("explorer");
+        cmd.arg(format!("/desktop=RobloxStudio,{res}"));
+    }
+
+    cmd.arg(&studio_exe);
+    cmd.args(&translated_args);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::from(log_file));
+    cmd.stderr(Stdio::from(log_err));
+
+    let child = cmd
+        .spawn()
+        .with_context(|| format!("Failed to launch {}", studio_exe.display()))?;
+
+    Ok(child)
+}
+
+/// Runs the bundled Microsoft Edge WebView2 Evergreen installer inside the Wine prefix.
+pub async fn install_bundled_webview2(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    guid: &str,
+) -> Result<()> {
+    let setup_exe = paths
+        .version_dir(guid)
+        .join("WebView2RuntimeInstaller")
+        .join("MicrosoftEdgeWebview2Setup.exe");
+
+    if !setup_exe.exists() {
+        bail!(
+            "Bundled WebView2 installer not found at {}. Install Roblox Studio first.",
+            setup_exe.display()
+        );
+    }
+
+    let env = build_wine_env(paths, config);
+    let status = tokio::process::Command::new(&bins.wine)
+        .arg(&setup_exe)
+        .args(["/silent", "/install"])
+        .envs(&env)
+        .status()
+        .await
+        .context("Failed to execute MicrosoftEdgeWebview2Setup.exe")?;
+
+    if !status.success() {
+        bail!(
+            "WebView2 installer exited with non-zero status: {status} (Note: browser OAuth login still works without WebView2)"
+        );
+    }
+    Ok(())
+}
+
+pub fn spawn_wine_utility(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    tool: &str,
+) -> Result<()> {
+    let env = build_wine_env(paths, config);
+    Command::new(&bins.wine)
+        .arg(tool)
+        .envs(&env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("Failed to start {tool}"))?;
+    Ok(())
+}
+
+pub fn kill_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfig) -> Result<()> {
+    let env = build_wine_env(paths, config);
+    let _ = Command::new(&bins.wineserver).arg("-k").envs(&env).status();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translates_auth_and_place_file_arguments() {
+        let args = vec![
+            "roblox-studio-auth:1+launchmode:auth+token:abc".to_string(),
+            "file:///home/developer/My%20Place.rbxl".to_string(),
+        ];
+        let (out, is_auth) = translate_studio_args(&args);
+        assert!(is_auth);
+        assert_eq!(out[0], "roblox-studio-auth:1+launchmode:auth+token:abc");
+        assert_eq!(out[1], r"Z:\home\developer\My Place.rbxl");
+    }
+}
