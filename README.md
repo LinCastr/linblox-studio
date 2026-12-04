@@ -17,7 +17,11 @@ Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage*
 4. **AI Game Creation Suite & Live Studio Companion Plugin (`src/ai.rs`, `src/rbxlx.rs`, `src/plugin.rs`, `src/bridge.rs`)**
    - **Multi-Provider AI**: Local **Ollama** (`llama3:latest` — zero API key), **Google Gemini API**, **OpenAI-Compatible APIs** (OpenAI, OpenRouter, Groq, LM Studio), and **Instant Procedural Game Architect** (offline playable Obby, Tycoon, Survival Arena, and Speed Simulator builders).
    - **Direct `.rbxlx` Place & Linux Luau Project Compiler**: Generates complete Roblox XML v4 `.rbxlx` places alongside editable Linux Luau source trees (`linblox.project.json`, `src/server/*.server.luau`, `src/client/*.client.luau`, `src/shared/*.luau`, and `AGENTS.md` for AI coding agents like Antigravity, Claude Code, or Cursor).
-   - **In-Studio Companion Plugin (`LinbloxAI.rbxmx`) & Local HTTP Bridge (`127.0.0.1:44871`)**: Auto-installed into `%LOCALAPPDATA%\Roblox\Plugins\`. Adds a **Linblox AI** DockWidget directly inside Roblox Studio to prompt new 3D scenes/scripts with `ChangeHistoryService` Undo (`Ctrl+Z`), live-sync `src/*.luau` from Linux disk, or export Studio scripts back to Linux.
+   - **In-Studio Companion Plugin (`LinbloxAI.rbxmx`) & Local HTTP Bridge (`127.0.0.1:44871`)**: Auto-installed into `%LOCALAPPDATA%\Roblox\Plugins\`. Adds a **Linblox AI** DockWidget directly inside Roblox Studio to prompt new 3D scenes/scripts with `ChangeHistoryService` Undo (`Ctrl+Z`), one-click spawn procedural 3D prefabs, continuously hot-reload saved `src/**/*.luau` files via Linux kernel `inotify` (`src/watcher.rs`), or export Studio scripts back to Linux.
+5. **3D Procedural Prefab Library (`src/prefabs.rs`)**
+   - **Drivable `HingeConstraint` Buggy (`vehicle`)**: Articulated 4-wheel cylindrical physics vehicle rigged with `HingeConstraint` motors, `WeldConstraint` chassis assembly, and `VehicleSeat` differential steering.
+   - **Animated `TweenService` Bulkhead Door (`door`)**: Interactive sci-fi frame + sliding glass door driven by `ProximityPrompt` and `TweenService` (with optional Keycard lock integration).
+   - **Custom Hotbar & Backpack Grid Inventory (`inventory`)**: Bobbing 3D world item pickups, authoritative server inventory (`InventorySync` / `InventoryUseItem` remotes), and a custom 5-slot Hotbar + `[Tab]`/`[I]` Grid Backpack UI.
 
 ## Quick Start
 
@@ -38,7 +42,13 @@ cargo build --release
 ./target/release/linblox-studio ai new "Neon cyber obby with spinning lasers, checkpoints, and coins" --launch
 
 # Rebuild a .rbxlx place after editing src/**/*.luau on Linux
-./target/release/linblox-studio ai build ~/Documentos/LinbloxProjects/neon-cyber-obby
+./target/release/linblox-studio ai build ~/Documents/LinbloxProjects/neon-cyber-obby
+
+# Watch src/**/*.luau via Linux inotify and auto-push saves into Roblox Studio
+./target/release/linblox-studio ai watch ~/Documents/LinbloxProjects/neon-cyber-obby
+
+# Generate or inject 3D procedural prefabs (vehicle | door | inventory | showcase)
+./target/release/linblox-studio ai prefab showcase
 
 # Register desktop launcher & browser OAuth login handler
 ./target/release/linblox-studio desktop-install
@@ -46,7 +56,7 @@ cargo build --release
 
 ## XDG Paths
 - **Config**: `~/.config/linblox-studio/config.toml`
-- **AI Projects**: `~/Documentos/LinbloxProjects/` (or `~/Documents/LinbloxProjects/`)
+- **AI Projects**: `~/Documents/LinbloxProjects/` (localized XDG Documents folder)
 - **Studio Versions**: `~/.local/share/linblox-studio/versions/`
 - **Wine Prefix**: `~/.local/share/linblox-studio/prefixes/studio/`
 - **Auto-installed Studio Plugin**: `~/.local/share/linblox-studio/appdata/Roblox/Plugins/LinbloxAI.rbxmx`
