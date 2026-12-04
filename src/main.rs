@@ -1,0 +1,356 @@
+mod ai;
+mod bootstrap;
+mod bridge;
+mod cdn;
+mod config;
+mod desktop;
+mod dxvk;
+mod gpu;
+mod gui;
+mod paths;
+mod plugin;
+mod rbxlx;
+mod wine;
+
+use crate::ai::generate_blueprint_from_prompt;
+use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client};
+use crate::bridge::{run_bridge_server, BridgeState};
+use crate::cdn::{fetch_latest_version, ProgressCallback};
+use crate::config::{AiProvider, AppConfig, InstallState};
+use crate::desktop::{install_desktop_integration, is_desktop_registered};
+use crate::gpu::detect_gpus;
+use crate::paths::{self_executable_path, AppPaths};
+use crate::plugin::install_studio_ai_plugin;
+use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
+use crate::wine::{kill_wineserver, resolve_local_wine_bins, spawn_wine_utility};
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::runtime::Runtime;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "linblox-studio",
+    version,
+    about = "Native Linux compatibility bootstrapper, Wine/DXVK manager, and AI Game Studio for Roblox"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
+    /// Direct URI or .rbxl/.rbxlx file passed when invoked without subcommand
+    #[arg(trailing_var_arg = true)]
+    direct_args: Vec<String>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Open the GTK4/Libadwaita Studio & AI Game Creator GUI (default when no args are given)
+    Gui,
+    /// Automatically install/update Roblox Studio + DXVK + AI Plugin and launch RobloxStudioBeta.exe
+    Launch {
+        /// Optional place file (.rbxl/.rbxlx), model, or `roblox-studio:` / `roblox-studio-auth:` URI
+        #[arg(trailing_var_arg = true)]
+        args: Vec<String>,
+    },
+    /// Download and prepare Roblox Studio, Wine prefix, DXVK, and AI Plugin without launching
+    Install {
+        /// Force a clean re-extraction even if the latest GUID is already installed
+        #[arg(long)]
+        force: bool,
+    },
+    /// AI Game Creation & Linux Luau Project Sync commands
+    Ai {
+        #[command(subcommand)]
+        action: AiCommands,
+    },
+    /// Run the standalone localhost HTTP AI & Live-Sync Bridge (`127.0.0.1:44871`) for Roblox Studio
+    Serve {
+        /// Optional Linux project directory to bind for live `src/` Luau sync
+        #[arg(long)]
+        project: Option<PathBuf>,
+    },
+    /// Show live CDN Studio version, installed build, AI config, detected GPUs, and Wine version
+    Status,
+    /// Install `.desktop` entry, SVG icon, `.rbxl` MIME types, and `roblox-studio-auth://` login handler
+    DesktopInstall,
+    /// Open `winecfg` inside the Studio Wine prefix
+    Winecfg,
+    /// Open `regedit` inside the Studio Wine prefix
+    Regedit,
+    /// Terminate any running Roblox Studio / `wineserver` processes in the Studio prefix
+    Kill,
+    /// Clean cached downloads (and optionally remove installed versions with `--all`)
+    Clean {
+        #[arg(long)]
+        all: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum AiCommands {
+    /// Generate a complete playable Roblox project (`src/*.luau` + `.rbxlx`) from a prompt
+    New {
+        /// Natural-language game description prompt
+        prompt: String,
+        /// Override AI provider (`ollama`, `gemini`, `openai`, or `template`)
+        #[arg(long)]
+        provider: Option<String>,
+        /// Immediately launch the generated `.rbxlx` place inside Roblox Studio
+        #[arg(long)]
+        launch: bool,
+    },
+    /// Recompile `.rbxlx` from an edited Linux project folder (`linblox.project.json` + `src/**/*.luau`)
+    Build {
+        /// Path to the project directory (containing `linblox.project.json`)
+        project_dir: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let cli = Cli::parse();
+    let paths = AppPaths::resolve()?;
+    paths.ensure_dirs()?;
+    let config = AppConfig::load(&paths)?;
+
+    let rt = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?,
+    );
+
+    if cli.command.is_none() && !cli.direct_args.is_empty() {
+        return cli_launch(&rt, &paths, &config, &cli.direct_args);
+    }
+
+    match cli.command.unwrap_or(Commands::Gui) {
+        Commands::Gui => gui::run_gui(rt, paths),
+        Commands::Launch { args } => cli_launch(&rt, &paths, &config, &args),
+        Commands::Install { force } => {
+            let cb = cli_progress_printer();
+            let outcome = rt.block_on(bootstrap_studio(&paths, &config, force, Some(cb)))?;
+            println!(
+                "\n✓ Roblox Studio {} ({}) + Linblox AI Plugin installed and ready!",
+                outcome.version, outcome.guid
+            );
+            Ok(())
+        }
+        Commands::Ai { action } => match action {
+            AiCommands::New {
+                prompt,
+                provider,
+                launch,
+            } => {
+                let mut ai_cfg = config.ai.clone();
+                if let Some(p) = provider {
+                    ai_cfg.provider = match p.to_ascii_lowercase().as_str() {
+                        "ollama" => AiProvider::Ollama,
+                        "gemini" => AiProvider::Gemini,
+                        "openai" => AiProvider::OpenAi,
+                        _ => AiProvider::Template,
+                    };
+                }
+                println!(
+                    "→ Generating Roblox game with {:?} ({})...",
+                    ai_cfg.provider, ai_cfg.model
+                );
+                let mut bp =
+                    rt.block_on(generate_blueprint_from_prompt(&ai_cfg, &prompt, false))?;
+                let saved = write_project_to_disk(&paths.projects_dir, &mut bp)?;
+                println!("✓ Project created : {}", saved.project_dir.display());
+                println!("✓ Manifest JSON   : {}", saved.manifest_path.display());
+                println!("✓ Place compiled  : {}", saved.rbxlx_path.display());
+                if launch {
+                    cli_launch(
+                        &rt,
+                        &paths,
+                        &config,
+                        &[saved.rbxlx_path.to_string_lossy().to_string()],
+                    )?;
+                }
+                Ok(())
+            }
+            AiCommands::Build { project_dir } => {
+                let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
+                println!(
+                    "✓ Rebuilt '{}' -> {}",
+                    bp.name,
+                    rbxlx_path.display()
+                );
+                Ok(())
+            }
+        },
+        Commands::Serve { project } => {
+            let _ = install_studio_ai_plugin(&paths, config.ai.bridge_port);
+            println!(
+                "✓ Linblox AI Bridge listening on http://127.0.0.1:{}",
+                config.ai.bridge_port
+            );
+            let state = BridgeState::new(config.ai.clone(), project);
+            rt.block_on(run_bridge_server(config.ai.bridge_port, state))
+        }
+        Commands::Status => rt.block_on(print_status(&paths, &config)),
+        Commands::DesktopInstall => {
+            let exe = self_executable_path()?;
+            let path = install_desktop_integration(&exe)?;
+            println!(
+                "✓ Installed desktop & URI login integration at {} (-> {})",
+                path.display(),
+                exe.display()
+            );
+            Ok(())
+        }
+        Commands::Winecfg => {
+            let bins = resolve_local_wine_bins(&paths, &config)?;
+            spawn_wine_utility(&bins, &paths, &config, "winecfg")
+        }
+        Commands::Regedit => {
+            let bins = resolve_local_wine_bins(&paths, &config)?;
+            spawn_wine_utility(&bins, &paths, &config, "regedit")
+        }
+        Commands::Kill => {
+            let bins = resolve_local_wine_bins(&paths, &config)?;
+            kill_wineserver(&bins, &paths, &config)?;
+            println!("✓ Terminated Studio Wine prefix processes.");
+            Ok(())
+        }
+        Commands::Clean { all } => {
+            if paths.downloads_dir.exists() {
+                std::fs::remove_dir_all(&paths.downloads_dir)?;
+                std::fs::create_dir_all(&paths.downloads_dir)?;
+                println!(
+                    "✓ Cleared package download cache: {}",
+                    paths.downloads_dir.display()
+                );
+            }
+            if all && paths.versions_dir.exists() {
+                std::fs::remove_dir_all(&paths.versions_dir)?;
+                std::fs::create_dir_all(&paths.versions_dir)?;
+                println!(
+                    "✓ Removed installed Studio versions: {}",
+                    paths.versions_dir.display()
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cli_launch(
+    rt: &Runtime,
+    paths: &AppPaths,
+    config: &AppConfig,
+    args: &[String],
+) -> Result<()> {
+    if !is_desktop_registered() {
+        if let Ok(exe) = self_executable_path() {
+            let _ = install_desktop_integration(&exe);
+        }
+    }
+
+    // Detect if launching a place inside a Linblox project directory so live sync binds automatically!
+    let active_proj = args.first().and_then(|a| {
+        let p = PathBuf::from(a);
+        p.parent()
+            .filter(|dir| dir.join("linblox.project.json").exists())
+            .map(PathBuf::from)
+    });
+
+    let is_auth = args.iter().any(|a| a.trim().starts_with("roblox-studio-auth:"));
+    if !is_auth {
+        let state = BridgeState::new(config.ai.clone(), active_proj);
+        let port = config.ai.bridge_port;
+        rt.spawn(async move {
+            let _ = run_bridge_server(port, state).await;
+        });
+    }
+
+    let cb = cli_progress_printer();
+    let mut child = rt.block_on(bootstrap_and_launch(paths, config, args, Some(cb)))?;
+    println!(
+        "✓ Roblox Studio running (PID {}). AI Bridge: http://127.0.0.1:{} | Logs: {}/studio-latest.log",
+        child.id(),
+        config.ai.bridge_port,
+        paths.logs_dir.display()
+    );
+    let status = child.wait()?;
+    if !status.success() {
+        tracing::warn!("Studio exited with status: {status}");
+    }
+    Ok(())
+}
+
+fn cli_progress_printer() -> ProgressCallback {
+    Arc::new(|ev| {
+        println!(
+            "[{:>3.0}%] {:<24} {}",
+            ev.fraction * 100.0,
+            ev.stage,
+            ev.detail
+        );
+    })
+}
+
+async fn print_status(paths: &AppPaths, config: &AppConfig) -> Result<()> {
+    let state = InstallState::load(paths);
+    println!("=== Linblox Studio (Roblox Studio + AI Game Creator for Linux) ===");
+    println!("Executable     : {}", self_executable_path()?.display());
+    println!("Config file    : {}", paths.config_file.display());
+    println!("Versions dir   : {}", paths.versions_dir.display());
+    println!("Wine prefix    : {}", paths.prefix_dir.display());
+    println!("Studio Plugins : {}", paths.studio_plugins_dir.display());
+    println!("AI Projects    : {}", paths.projects_dir.display());
+    println!(
+        "AI Provider    : {:?} (model: {}, bridge port: {})",
+        config.ai.provider, config.ai.model, config.ai.bridge_port
+    );
+    println!("Renderer       : {}", config.renderer.label());
+    println!(
+        "Desktop/OAuth  : {}",
+        if is_desktop_registered() {
+            "Registered"
+        } else {
+            "Not registered (run `linblox-studio desktop-install`)"
+        }
+    );
+
+    match resolve_local_wine_bins(paths, config) {
+        Ok(b) => println!("Active Wine    : {} ({})", b.version_string(), b.wine.display()),
+        Err(e) => println!("Active Wine    : Not found ({e})"),
+    }
+
+    let gpus = detect_gpus();
+    println!("Detected GPUs  : {}", gpus.len());
+    for g in &gpus {
+        println!("  - [{}] {}", g.pci_slot, g.display_label());
+    }
+
+    if let Some(guid) = &state.installed_guid {
+        let present = paths.studio_exe(guid).exists();
+        println!(
+            "Installed Build: {} ({guid}) [exe present: {present}]",
+            state.installed_version.as_deref().unwrap_or("unknown")
+        );
+    } else {
+        println!("Installed Build: None");
+    }
+
+    let client = build_http_client()?;
+    match fetch_latest_version(&client, &config.channel).await {
+        Ok(live) => println!(
+            "Live CDN Build : {} ({})",
+            live.version, live.client_version_upload
+        ),
+        Err(e) => println!("Live CDN Build : Error ({e})"),
+    }
+
+    Ok(())
+}
