@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lincastr.LinbloxStudio</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Linblox Studio</name>
+  <summary>Roblox Studio compatibility launcher and AI Game Creator for Linux</summary>
+  <description>
+    <p>
+      Linblox Studio brings Roblox game creation natively to Linux via automated Roblox CDN deployment,
+      DXVK Direct3D-to-Vulkan translation, dedicated 64-bit Wine prefix management, hybrid NVIDIA/AMD PRIME
+      GPU offload, and a built-in AI Game Studio with live Roblox Studio plugin integration.
+    </p>
+  </description>
+  <launchable type="desktop-id">linblox-studio.desktop</launchable>
+  <url type="homepage">https://github.com/LinCastr/linblox-studio</url>
+  <provides>
+    <binary>linblox-studio</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-03"/>
+  </releases>
+</component>

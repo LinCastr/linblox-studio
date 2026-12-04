@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Linblox Studio
+GenericName=Roblox Studio & AI Game Creator
+Comment=Create Roblox games on Linux with Wine, DXVK, and AI
+Exec=linblox-studio %u
+Icon=linblox-studio
+Terminal=false
+Categories=Development;IDE;
+MimeType=application/x-roblox-place;application/x-roblox-model;x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;
+StartupNotify=true
+StartupWMClass=io.github.lincastr.LinbloxStudio
+X-AppImage-Version=0.2.0
