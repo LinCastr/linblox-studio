@@ -1,5 +1,6 @@
 use crate::ai::generate_blueprint_from_prompt;
 use crate::config::AiSettings;
+use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, GameBlueprint, ScriptSpec};
 use crate::watcher::watch_project_luau_dir;
 use anyhow::Result;
@@ -38,6 +39,11 @@ struct PromptRequest {
     prompt: String,
     #[serde(default)]
     additive: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct PrefabRequest {
+    kind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,6 +234,34 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                     write_json_response(
                         &mut stream,
                         500,
+                        &json!({"error": format!("{e:#}")}).to_string(),
+                    )
+                    .await?;
+                }
+            }
+        }
+        ("POST", "/prefab") => {
+            let req: PrefabRequest = match serde_json::from_slice(body) {
+                Ok(r) => r,
+                Err(e) => {
+                    write_json_response(
+                        &mut stream,
+                        400,
+                        &json!({"error": format!("Invalid JSON: {e}")}).to_string(),
+                    )
+                    .await?;
+                    return Ok(());
+                }
+            };
+            match PrefabKind::from_slug(&req.kind) {
+                Ok(kind) => {
+                    let bp = build_prefab_blueprint(kind, [0.0, 0.0, -20.0], false);
+                    write_json_response(&mut stream, 200, &serde_json::to_string(&bp)?).await?;
+                }
+                Err(e) => {
+                    write_json_response(
+                        &mut stream,
+                        400,
                         &json!({"error": format!("{e:#}")}).to_string(),
                     )
                     .await?;

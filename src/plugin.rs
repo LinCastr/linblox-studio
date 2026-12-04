@@ -150,9 +150,38 @@ local function makeButton(order, label, color)
 end
 
 local genBtn = makeButton(4, "Generate into Current Place (AI)", Color3.fromRGB(0, 132, 255))
-local syncBtn = makeButton(5, "Sync Luau Scripts from Linux Project", Color3.fromRGB(46, 160, 67))
-local autoWatchBtn = makeButton(6, "Auto-Sync on Linux Save (inotify): OFF", Color3.fromRGB(72, 82, 110))
-local exportBtn = makeButton(7, "Export Place Scripts to Linux Disk", Color3.fromRGB(90, 96, 115))
+local prefabRow = Instance.new("Frame")
+prefabRow.LayoutOrder = 5
+prefabRow.Size = UDim2.new(1, 0, 0, 32)
+prefabRow.BackgroundTransparency = 1
+prefabRow.Parent = root
+local pfLayout = Instance.new("UIListLayout")
+pfLayout.FillDirection = Enum.FillDirection.Horizontal
+pfLayout.Padding = UDim.new(0, 6)
+pfLayout.Parent = prefabRow
+
+local function makePrefabChip(label, kind)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0.32, 0, 1, 0)
+	b.BackgroundColor3 = Color3.fromRGB(52, 58, 78)
+	b.TextColor3 = Color3.fromRGB(230, 240, 255)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.Text = label
+	b.Parent = prefabRow
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = b
+	return b, kind
+end
+
+local btnVehicle = makePrefabChip("+ Vehicle", "vehicle")
+local btnDoor = makePrefabChip("+ Door", "door")
+local btnInv = makePrefabChip("+ Inventory", "inventory")
+
+local syncBtn = makeButton(6, "Sync Luau Scripts from Linux Project", Color3.fromRGB(46, 160, 67))
+local autoWatchBtn = makeButton(7, "Auto-Sync on Linux Save (inotify): OFF", Color3.fromRGB(72, 82, 110))
+local exportBtn = makeButton(8, "Export Place Scripts to Linux Disk", Color3.fromRGB(90, 96, 115))
 
 toggleBtn.Click:Connect(function()
 	dock.Enabled = not dock.Enabled
@@ -208,51 +237,77 @@ local function applyBlueprint(bp, additive)
 		table.insert(createdInstances, model)
 	end
 
+	local function buildPartInstance(p, targetParent)
+		local cls = p.class_name or "Part"
+		if cls ~= "SpawnLocation" and cls ~= "WedgePart" and cls ~= "TrussPart" and cls ~= "VehicleSeat" and cls ~= "Seat" then
+			cls = "Part"
+		end
+		local inst = Instance.new(cls)
+		inst.Name = p.name or "Part"
+		inst.Anchored = (p.anchored ~= false)
+		inst.CanCollide = (p.can_collide ~= false)
+		inst.Transparency = p.transparency or 0
+		inst.TopSurface = Enum.SurfaceType.Smooth
+		inst.BottomSurface = Enum.SurfaceType.Smooth
+		if p.size then
+			inst.Size = Vector3.new(p.size[1], p.size[2], p.size[3])
+		end
+		if p.color then
+			inst.Color = Color3.fromRGB(p.color[1], p.color[2], p.color[3])
+		end
+		if p.material then
+			applyMaterial(inst, p.material)
+		end
+		if cls == "Part" and p.shape then
+			local ok, sh = pcall(function() return Enum.PartType[p.shape] end)
+			if ok and sh then inst.Shape = sh end
+		end
+		local pos = p.position or {{0, 4, 0}}
+		local rot = p.rotation_deg or {{0, 0, 0}}
+		inst.CFrame = CFrame.new(pos[1], pos[2], pos[3]) * CFrame.Angles(math.rad(rot[1]), math.rad(rot[2]), math.rad(rot[3]))
+
+		if p.light_brightness then
+			local light = Instance.new("PointLight")
+			light.Brightness = p.light_brightness
+			light.Range = 24
+			light.Color = inst.Color
+			light.Parent = inst
+		end
+		if p.script_source and #p.script_source > 0 then
+			local sc = Instance.new("Script")
+			sc.Name = "PartBehavior"
+			sc.Source = p.script_source
+			sc.Parent = inst
+		end
+		inst.Parent = targetParent
+		return inst
+	end
+
 	if bp.parts then
 		for _, p in ipairs(bp.parts) do
-			local cls = p.class_name or "Part"
-			if cls ~= "SpawnLocation" and cls ~= "WedgePart" and cls ~= "TrussPart" then
-				cls = "Part"
-			end
-			local inst = Instance.new(cls)
-			inst.Name = p.name or "Part"
-			inst.Anchored = (p.anchored ~= false)
-			inst.CanCollide = (p.can_collide ~= false)
-			inst.Transparency = p.transparency or 0
-			inst.TopSurface = Enum.SurfaceType.Smooth
-			inst.BottomSurface = Enum.SurfaceType.Smooth
-			if p.size then
-				inst.Size = Vector3.new(p.size[1], p.size[2], p.size[3])
-			end
-			if p.color then
-				inst.Color = Color3.fromRGB(p.color[1], p.color[2], p.color[3])
-			end
-			if p.material then
-				applyMaterial(inst, p.material)
-			end
-			if cls == "Part" and p.shape then
-				local ok, sh = pcall(function() return Enum.PartType[p.shape] end)
-				if ok and sh then inst.Shape = sh end
-			end
-			local pos = p.position or {{0, 4, 0}}
-			local rot = p.rotation_deg or {{0, 0, 0}}
-			inst.CFrame = CFrame.new(pos[1], pos[2], pos[3]) * CFrame.Angles(math.rad(rot[1]), math.rad(rot[2]), math.rad(rot[3]))
+			table.insert(createdInstances, buildPartInstance(p, container))
+		end
+	end
 
-			if p.light_brightness then
-				local light = Instance.new("PointLight")
-				light.Brightness = p.light_brightness
-				light.Range = 24
-				light.Color = inst.Color
-				light.Parent = inst
+	if bp.models then
+		for _, m in ipairs(bp.models) do
+			local mdl = Instance.new("Model")
+			mdl.Name = m.name or "PrefabModel"
+			mdl.Parent = workspace
+			if m.parts then
+				for _, p in ipairs(m.parts) do
+					buildPartInstance(p, mdl)
+				end
 			end
-			if p.script_source and #p.script_source > 0 then
-				local sc = Instance.new("Script")
-				sc.Name = "PartBehavior"
-				sc.Source = p.script_source
-				sc.Parent = inst
+			if m.scripts then
+				for _, s in ipairs(m.scripts) do
+					local sc = Instance.new("Script")
+					sc.Name = s.name or "ModelScript"
+					sc.Source = s.source or ""
+					sc.Parent = mdl
+				end
 			end
-			inst.Parent = container
-			table.insert(createdInstances, inst)
+			table.insert(createdInstances, mdl)
 		end
 	end
 
@@ -351,6 +406,31 @@ genBtn.MouseButton1Click:Connect(function()
 		statusLbl.Text = "Generated '" .. tostring(decoded.name or "Scene") .. "'! (Ctrl+Z to undo)"
 	end)
 end)
+
+local function spawnPrefab(kind)
+	statusLbl.Text = "Spawning 3D prefab '" .. kind .. "'..."
+	task.spawn(function()
+		local ok, resp = pcall(function()
+			return HttpService:RequestAsync({{
+				Url = BRIDGE_URL .. "/prefab",
+				Method = "POST",
+				Headers = {{ ["Content-Type"] = "application/json" }},
+				Body = HttpService:JSONEncode({{ kind = kind }})
+			}})
+		end)
+		if not ok or resp.StatusCode ~= 200 then
+			statusLbl.Text = "Prefab spawn failed — ensure Linblox Studio bridge is active."
+			return
+		end
+		local bp = HttpService:JSONDecode(resp.Body)
+		applyBlueprint(bp, false)
+		statusLbl.Text = "Spawned prefab '" .. kind .. "'! (Ctrl+Z to undo)"
+	end)
+end
+
+btnVehicle.MouseButton1Click:Connect(function() spawnPrefab("vehicle") end)
+btnDoor.MouseButton1Click:Connect(function() spawnPrefab("door") end)
+btnInv.MouseButton1Click:Connect(function() spawnPrefab("inventory") end)
 
 syncBtn.MouseButton1Click:Connect(function()
 	statusLbl.Text = "Syncing active Linux project scripts..."

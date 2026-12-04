@@ -9,6 +9,7 @@ mod gpu;
 mod gui;
 mod paths;
 mod plugin;
+mod prefabs;
 mod rbxlx;
 mod watcher;
 mod wine;
@@ -22,6 +23,7 @@ use crate::desktop::{install_desktop_integration, is_desktop_registered};
 use crate::gpu::detect_gpus;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
+use crate::prefabs::{build_prefab_blueprint, inject_prefab_into_project_dir, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
 use crate::wine::{kill_wineserver, resolve_local_wine_bins, spawn_wine_utility};
 use anyhow::Result;
@@ -111,6 +113,17 @@ enum AiCommands {
     Watch {
         /// Path to the project directory (containing `linblox.project.json`)
         project_dir: PathBuf,
+    },
+    /// Generate or inject a 3D procedural prefab (`vehicle`, `door`, `inventory`, or `showcase`)
+    Prefab {
+        /// Prefab type: `vehicle`, `door`, `inventory`, or `showcase`
+        kind: String,
+        /// Optional existing project folder to inject into (creates a standalone project if omitted)
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Immediately launch the resulting `.rbxlx` place in Roblox Studio
+        #[arg(long)]
+        launch: bool,
     },
 }
 
@@ -207,6 +220,36 @@ fn main() -> Result<()> {
                 let state = BridgeState::new(ai_cfg.clone(), Some(project_dir));
                 *state.latest_blueprint.write().unwrap() = Some(bp);
                 rt.block_on(run_bridge_server(ai_cfg.bridge_port, state))
+            }
+            AiCommands::Prefab {
+                kind,
+                project,
+                launch,
+            } => {
+                let pkind = PrefabKind::from_slug(&kind)?;
+                let rbxlx_path = if let Some(proj_dir) = project {
+                    let out = inject_prefab_into_project_dir(&proj_dir, pkind)?;
+                    println!(
+                        "✓ Injected prefab '{kind}' into {}",
+                        out.display()
+                    );
+                    out
+                } else {
+                    let mut bp = build_prefab_blueprint(pkind, [0.0, 0.0, -16.0], true);
+                    let saved = write_project_to_disk(&paths.projects_dir, &mut bp)?;
+                    println!("✓ Created prefab project : {}", saved.project_dir.display());
+                    println!("✓ Compiled place         : {}", saved.rbxlx_path.display());
+                    saved.rbxlx_path
+                };
+                if launch {
+                    cli_launch(
+                        &rt,
+                        &paths,
+                        &config,
+                        &[rbxlx_path.to_string_lossy().to_string()],
+                    )?;
+                }
+                Ok(())
             }
         },
         Commands::Serve { project } => {

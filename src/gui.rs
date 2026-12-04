@@ -319,6 +319,10 @@ fn build_main_window(app: &adw::Application, rt: Arc<Runtime>, paths: AppPaths) 
             "Speed Sim",
             "Hyper speed simulator sprint track with ForceField +10 speed boost gates and automatic WalkSpeed scaling",
         ),
+        (
+            "3D Prefab Sandbox",
+            "Prefab showcase sandbox with HingeConstraint buggy vehicle, TweenService keycard door, and custom inventory",
+        ),
     ];
 
     let prompt_buffer = gtk::TextBuffer::builder()

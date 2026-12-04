@@ -11,12 +11,21 @@ pub struct GameBlueprint {
     pub gravity: f32,
     pub lighting: LightingSpec,
     pub parts: Vec<PartSpec>,
+    pub models: Vec<ModelSpec>,
     pub remotes: Vec<String>,
     pub server_scripts: Vec<ScriptSpec>,
     pub client_scripts: Vec<ScriptSpec>,
     pub shared_modules: Vec<ScriptSpec>,
     pub starter_tools: Vec<ToolSpec>,
     pub hud_labels: Vec<HudLabelSpec>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelSpec {
+    pub name: String,
+    pub parts: Vec<PartSpec>,
+    pub scripts: Vec<ScriptSpec>,
 }
 
 impl Default for GameBlueprint {
@@ -58,6 +67,7 @@ impl Default for GameBlueprint {
                     script_source: None,
                 },
             ],
+            models: Vec::new(),
             remotes: Vec::new(),
             server_scripts: Vec::new(),
             client_scripts: Vec::new(),
@@ -219,6 +229,20 @@ impl GameBlueprint {
         ));
         for part in &self.parts {
             append_part_xml(&mut xml, part, &mut next_ref, 4);
+        }
+        for model in &self.models {
+            xml.push_str(&format!(
+                "    <Item class=\"Model\" referent=\"{}\">\n      <Properties>\n        <string name=\"Name\">{}</string>\n      </Properties>\n",
+                next_ref(),
+                escape_xml(&model.name)
+            ));
+            for part in &model.parts {
+                append_part_xml(&mut xml, part, &mut next_ref, 6);
+            }
+            for sc in &model.scripts {
+                append_script_xml(&mut xml, "Script", &sc.name, &sc.source, &mut next_ref, 6);
+            }
+            xml.push_str("    </Item>\n");
         }
         xml.push_str("  </Item>\n");
 
@@ -392,10 +416,7 @@ fn append_part_xml<F: FnMut() -> String>(
     indent: usize,
 ) {
     let pad = " ".repeat(indent);
-    let class = match part.class_name.as_str() {
-        "SpawnLocation" | "WedgePart" | "TrussPart" => part.class_name.as_str(),
-        _ => "Part",
-    };
+    let class = cls_safe(&part.class_name);
     let shape_token = match part.shape.to_ascii_lowercase().as_str() {
         "ball" | "sphere" => 0,
         "cylinder" => 2,
@@ -461,6 +482,11 @@ fn append_part_xml<F: FnMut() -> String>(
             "{pad}    <bool name=\"Neutral\">true</bool>\n{pad}    <int name=\"Duration\">0</int>\n"
         ));
     }
+    if class == "VehicleSeat" {
+        xml.push_str(&format!(
+            "{pad}    <float name=\"MaxSpeed\">65</float>\n{pad}    <float name=\"Torque\">20000</float>\n{pad}    <float name=\"TurnSpeed\">1.8</float>\n"
+        ));
+    }
     xml.push_str(&format!("{pad}  </Properties>\n"));
 
     if let Some(b) = part.light_brightness {
@@ -495,7 +521,7 @@ fn append_part_xml<F: FnMut() -> String>(
 
 fn cls_safe(c: &str) -> &str {
     match c {
-        "SpawnLocation" | "WedgePart" | "TrussPart" => c,
+        "SpawnLocation" | "WedgePart" | "TrussPart" | "VehicleSeat" | "Seat" => c,
         _ => "Part",
     }
 }

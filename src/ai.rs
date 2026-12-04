@@ -1,4 +1,5 @@
 use crate::config::{AiProvider, AiSettings};
+use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{
     GameBlueprint, HudLabelSpec, LightingSpec, PartSpec, ScriptSpec, ToolSpec,
 };
@@ -239,7 +240,21 @@ pub fn parse_blueprint_json(raw: &str) -> Result<GameBlueprint> {
 /// tailored to the user's prompt genre (Obby, Tycoon, Arena Combat, or Speed Simulator).
 pub fn build_procedural_blueprint(prompt: &str, additive: bool) -> GameBlueprint {
     let lower = prompt.to_ascii_lowercase();
-    if lower.contains("tycoon") || lower.contains("factory") || lower.contains("dropper") {
+    let origin = if additive { [0.0, 0.0, -24.0] } else { [0.0, 0.0, -16.0] };
+
+    if lower.contains("showcase") || lower.contains("prefab") || lower.contains("sandbox") {
+        build_prefab_blueprint(PrefabKind::SandboxShowcase, origin, !additive)
+    } else if lower.contains("vehicle")
+        || lower.contains("buggy")
+        || lower.contains("car")
+        || lower.contains("hinge")
+    {
+        build_prefab_blueprint(PrefabKind::HingeVehicle, origin, !additive)
+    } else if lower.contains("door") || lower.contains("tween") || lower.contains("bulkhead") {
+        build_prefab_blueprint(PrefabKind::TweenDoor, origin, !additive)
+    } else if lower.contains("inventory") || lower.contains("backpack") {
+        build_prefab_blueprint(PrefabKind::CustomInventory, origin, !additive)
+    } else if lower.contains("tycoon") || lower.contains("factory") || lower.contains("dropper") {
         procedural_tycoon(prompt, additive)
     } else if lower.contains("sword")
         || lower.contains("arena")
@@ -493,6 +508,7 @@ end
             outdoor_ambient: [95, 85, 135],
         },
         parts,
+        models: Vec::new(),
         remotes: vec!["StageUpdated".into()],
         server_scripts: vec![ScriptSpec {
             name: "ObbyManager".into(),
@@ -662,6 +678,7 @@ end)
         gravity: 196.2,
         lighting: LightingSpec::default(),
         parts,
+        models: Vec::new(),
         remotes: Vec::new(),
         server_scripts: vec![ScriptSpec {
             name: "TycoonCore".into(),
@@ -819,6 +836,7 @@ end)
             outdoor_ambient: [85, 65, 110],
         },
         parts,
+        models: Vec::new(),
         remotes: Vec::new(),
         server_scripts: vec![ScriptSpec {
             name: "WaveSpawner".into(),
@@ -927,6 +945,7 @@ end
         gravity: 196.2,
         lighting: LightingSpec::default(),
         parts,
+        models: Vec::new(),
         remotes: Vec::new(),
         server_scripts: vec![ScriptSpec {
             name: "SpeedServer".into(),
