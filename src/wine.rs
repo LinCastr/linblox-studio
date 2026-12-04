@@ -214,12 +214,16 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
     env.insert("WINEARCH".to_string(), "win64".to_string());
 
     // Keep `winebrowser.exe` enabled so clicking "Log in via Browser" opens native Linux browser!
-    let dll_overrides = if config.renderer.uses_dxvk() {
+    let base_overrides = if config.renderer.uses_dxvk() {
         "d3d11,dxgi,d3d10core,d3d9=n;dxdiagn,winemenubuilder.exe,mscoree,mshtml="
     } else {
         "dxdiagn,winemenubuilder.exe,mscoree,mshtml="
     };
-    env.insert("WINEDLLOVERRIDES".to_string(), dll_overrides.to_string());
+    let merged_overrides = merge_dll_overrides(
+        base_overrides,
+        config.env.get("WINEDLLOVERRIDES").map(String::as_str),
+    );
+    env.insert("WINEDLLOVERRIDES".to_string(), merged_overrides);
 
     if config.debug_logs {
         env.insert("WINEDEBUG".to_string(), "warn+all,warn+debugstr".to_string());
@@ -243,6 +247,11 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
                 paths.dxvk_cache_dir.to_string_lossy().to_string(),
             );
             env.insert("DXVK_LOG_PATH".to_string(), "none".to_string());
+            // Expose true NVIDIA PCI VendorId (0x10de) to Roblox Studio instead of DXVK's AMD spoof (0x1002).
+            env.insert(
+                "DXVK_CONFIG".to_string(),
+                "dxgi.hideNvidiaGpu = False".to_string(),
+            );
             if !config.debug_logs {
                 env.insert("DXVK_LOG_LEVEL".to_string(), "warn".to_string());
             }
@@ -271,12 +280,41 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
         }
     }
 
-    // User custom env vars override defaults.
+    // User custom env vars override defaults, except WINEDLLOVERRIDES which was safely merged above.
     for (k, v) in &config.env {
+        if k.eq_ignore_ascii_case("WINEDLLOVERRIDES") {
+            continue;
+        }
         env.insert(k.clone(), v.clone());
     }
 
     env
+}
+
+/// Safely merges custom `WINEDLLOVERRIDES` rules without dropping required DXVK overrides
+/// or disabling `winebrowser.exe` (which is required for Studio's browser OAuth login).
+pub fn merge_dll_overrides(base: &str, custom: Option<&str>) -> String {
+    let Some(raw) = custom.map(str::trim).filter(|s| !s.is_empty()) else {
+        return base.to_string();
+    };
+
+    let mut kept = vec![base.to_string()];
+    for rule in raw.split(';').map(str::trim).filter(|r| !r.is_empty()) {
+        if let Some((dlls, mode)) = rule.split_once('=') {
+            let touches_browser = dlls.split(',').any(|d| {
+                let d_clean = d.trim().to_ascii_lowercase();
+                d_clean == "winebrowser" || d_clean == "winebrowser.exe"
+            });
+            if touches_browser && mode.trim().is_empty() {
+                tracing::warn!(
+                    "Ignoring WINEDLLOVERRIDES rule '{rule}' that would disable winebrowser.exe (needed for OAuth login)"
+                );
+                continue;
+            }
+        }
+        kept.push(rule.to_string());
+    }
+    kept.join(";")
 }
 
 /// Ensures the 64-bit Wine prefix is initialized and Studio shell folders / registry keys are configured.
@@ -304,6 +342,21 @@ pub async fn prepare_prefix(
         run_wine_tool(&bins.wineboot, &["-i"], &env)
             .await
             .context("Failed to initialize Wine prefix via wineboot")?;
+
+        // Remove winemenubuilder RunServices entry cleanly so wineboot does not log error 126.
+        let _ = run_wine_tool(
+            &bins.wine,
+            &[
+                "reg",
+                "delete",
+                r"HKLM\Software\Microsoft\Windows\CurrentVersion\RunServices",
+                "/v",
+                "winemenubuilder",
+                "/f",
+            ],
+            &env,
+        )
+        .await;
 
         // Map Local AppData, Documents, and Pictures to persistent host XDG folders.
         let appdata_win = linux_to_wine_path(&paths.appdata_dir);
@@ -607,5 +660,16 @@ mod tests {
         assert!(is_auth);
         assert_eq!(out[0], "roblox-studio-auth:1+launchmode:auth+token:abc");
         assert_eq!(out[1], r"Z:\home\developer\My Place.rbxl");
+    }
+
+    #[test]
+    fn merges_dll_overrides_preserving_dxvk_and_protecting_winebrowser() {
+        let merged = merge_dll_overrides(
+            "d3d11,dxgi=n;winemenubuilder.exe=",
+            Some("winebrowser.exe=;dbghelp=n,b"),
+        );
+        assert!(merged.starts_with("d3d11,dxgi=n;winemenubuilder.exe="));
+        assert!(merged.contains("dbghelp=n,b"));
+        assert!(!merged.contains("winebrowser"));
     }
 }
