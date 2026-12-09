@@ -10,4 +10,4 @@ Categories=Development;IDE;
 MimeType=application/x-roblox-place;application/x-roblox-model;x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;
 StartupNotify=true
 StartupWMClass=io.github.lincastr.LinbloxStudio
-X-AppImage-Version=0.2.0
+X-AppImage-Version=0.3.0
