@@ -1,6 +1,6 @@
 [package]
 name = "linblox-studio"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Native Linux compatibility bootstrapper, Wine/DXVK manager, and AI Game Studio for Roblox"
 license = "MIT"
