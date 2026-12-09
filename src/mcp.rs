@@ -14,6 +14,17 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
+const MCP_INSTRUCTIONS: &str = concat!(
+    "You are connected to Linblox Studio — a native Linux MCP bridge into Roblox Studio.\n",
+    "Recommended workflow:\n",
+    "1. Call `studio_status` first. If `connected` is false, call `launch_studio` (or ask the user to open a place in Roblox Studio with HTTP requests enabled for `LinbloxAI.rbxmx`).\n",
+    "2. Inspect before editing: use `get_tree`, `find_instances` (by name/class/tag), `search_scripts` (grep across all scripts), and `get_instance` / `read_script`.\n",
+    "3. Prefer `patch_script` for small edits to existing scripts; use `write_script` for new scripts or full rewrites. Use `create_instance`, `set_properties`, `clone_instance`, `move_instance`, `set_lighting`, or `run_luau` for 3D/UI scene changes. All mutations record Undo steps (`undo`/`redo`).\n",
+    "4. Property value formats: Vector3 = [x,y,z], Color3 = [r,g,b] (0-255 or 0-1), UDim2 = [xScale,xOffset,yScale,yOffset], CFrame = [x,y,z] or [x,y,z,rxDeg,ryDeg,rzDeg], Enum = 'Neon' or 'Enum.Material.Neon'.\n",
+    "5. Verify visually and at runtime: use `studio_screenshot` (with optional `camera_position` and `camera_look_at`) to inspect 3D/UI results, and `clear_console_output` -> `playtest_control` (start_play/stop) -> `get_console_output` to catch Luau runtime errors.\n",
+    "6. Use `export_all_scripts` to back up all Studio scripts to Linux disk for git version control."
+);
+
 #[derive(Debug, Deserialize)]
 struct JsonRpcRequest {
     #[allow(dead_code)]
@@ -89,8 +100,8 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
     Ok(())
 }
 
-/// Prints a ready-to-paste MCP client configuration snippet for Claude Code, Cursor, Antigravity, etc.
-pub fn print_mcp_config() -> Result<()> {
+/// Returns the ready-to-paste MCP client configuration JSON snippet.
+pub fn mcp_config_json() -> Result<String> {
     let exe = self_executable_path()?;
     let snippet = json!({
         "mcpServers": {
@@ -100,7 +111,81 @@ pub fn print_mcp_config() -> Result<()> {
             }
         }
     });
-    println!("{}", serde_json::to_string_pretty(&snippet)?);
+    Ok(serde_json::to_string_pretty(&snippet)?)
+}
+
+/// Prints a ready-to-paste MCP client configuration snippet for Claude Code, Cursor, Antigravity, etc.
+pub fn print_mcp_config() -> Result<()> {
+    println!("{}", mcp_config_json()?);
+    Ok(())
+}
+
+/// Auto-registers `linblox-studio` in detected AI coding agent MCP config files without overwriting other servers.
+/// Returns the list of `(client_name, config_path)` entries updated.
+pub fn auto_install_mcp_clients() -> Result<Vec<(String, PathBuf)>> {
+    let exe = self_executable_path()?;
+    let Some(home) = dirs::home_dir() else {
+        return Ok(Vec::new());
+    };
+
+    let candidates: [(&str, PathBuf); 4] = [
+        ("Cursor", home.join(".cursor").join("mcp.json")),
+        (
+            "Antigravity",
+            home.join(".gemini").join("antigravity").join("mcp_config.json"),
+        ),
+        (
+            "Windsurf",
+            home.join(".codeium").join("windsurf").join("mcp_config.json"),
+        ),
+        ("Claude Code", home.join(".claude.json")),
+    ];
+
+    let mut updated = Vec::new();
+    for (name, path) in candidates {
+        let should_touch = path.exists()
+            || path
+                .parent()
+                .map(|p| p != home.as_path() && p.exists())
+                .unwrap_or(false);
+        if should_touch {
+            merge_mcp_server_into_file(&path, &exe.to_string_lossy())?;
+            updated.push((name.to_string(), path));
+        }
+    }
+    Ok(updated)
+}
+
+fn merge_mcp_server_into_file(path: &std::path::Path, exe_path: &str) -> Result<()> {
+    let mut root: Value = if path.exists() {
+        let raw = fs::read_to_string(path)?;
+        serde_json::from_str(&raw).unwrap_or_else(|_| json!({}))
+    } else {
+        json!({})
+    };
+
+    if !root.is_object() {
+        root = json!({});
+    }
+    let obj = root.as_object_mut().unwrap();
+    let servers = obj
+        .entry("mcpServers".to_string())
+        .or_insert_with(|| json!({}));
+    if !servers.is_object() {
+        *servers = json!({});
+    }
+    servers.as_object_mut().unwrap().insert(
+        "linblox-studio".to_string(),
+        json!({
+            "command": exe_path,
+            "args": ["mcp"]
+        }),
+    );
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, serde_json::to_string_pretty(&root)?)?;
     Ok(())
 }
 
@@ -117,7 +202,8 @@ async fn handle_mcp_request(ctx: &McpContext, id: Value, method: &str, params: &
                 "serverInfo": {
                     "name": "linblox-studio",
                     "version": env!("CARGO_PKG_VERSION")
-                }
+                },
+                "instructions": MCP_INSTRUCTIONS
             }
         }),
         "ping" => json!({
@@ -872,6 +958,10 @@ mod tests {
         let init = handle_mcp_request(&ctx, json!(1), "initialize", &json!({})).await;
         assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
         assert_eq!(init["result"]["serverInfo"]["name"], "linblox-studio");
+        assert!(init["result"]["instructions"]
+            .as_str()
+            .unwrap_or("")
+            .contains("studio_status"));
 
         let list = handle_mcp_request(&ctx, json!(2), "tools/list", &json!({})).await;
         let tools = list["result"]["tools"].as_array().expect("tools array");

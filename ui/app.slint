@@ -116,6 +116,8 @@ export component AppWindow inherits Window {
     callback refresh-projects();
     callback open-project-in-studio(string);
     callback rebuild-project(string);
+    callback install-mcp-clients();
+    callback copy-mcp-config();
 
     // Callbacks — Settings & Tools
     callback settings-changed();
@@ -551,6 +553,24 @@ export component AppWindow inherits Window {
                             SecondaryButton {
                                 label: "Open Projects Folder";
                                 clicked => { root.open-projects-folder(); }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "MCP Agent Integration (28 Live Studio Tools)";
+                        subtitle: "Connect Claude Code, Cursor, Antigravity, or Windsurf directly to Roblox Studio for live script editing, 3D building, screenshots, and playtest logs.";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PrimaryButton {
+                                label: "Auto-Configure AI Agents";
+                                clicked => { root.install-mcp-clients(); }
+                            }
+                            SecondaryButton {
+                                label: "Copy MCP Config JSON";
+                                clicked => { root.copy-mcp-config(); }
                             }
                         }
                     }

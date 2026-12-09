@@ -418,6 +418,48 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
             }
         });
     }
+
+    // Auto-configure MCP in detected AI coding agents
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_install_mcp_clients(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            match crate::mcp::auto_install_mcp_clients() {
+                Ok(updated) if !updated.is_empty() => {
+                    let names: Vec<String> = updated.iter().map(|(n, _)| n.clone()).collect();
+                    let msg = format!("MCP configured for: {}", names.join(", "));
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, false);
+                }
+                Ok(_) => {
+                    let msg = "No agent config dirs found (~/.cursor, ~/.claude.json, etc.). Use 'Copy MCP Config JSON' instead.";
+                    append_log(&w, msg);
+                    show_toast(&w, msg, false);
+                }
+                Err(e) => show_toast(&w, &format!("MCP auto-config failed: {e:#}"), true),
+            }
+        });
+    }
+
+    // Copy MCP JSON snippet to clipboard
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_copy_mcp_config(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            match crate::mcp::mcp_config_json() {
+                Ok(snippet) => {
+                    if copy_text_to_clipboard(&snippet) {
+                        append_log(&w, "Copied MCP config JSON to clipboard.");
+                        show_toast(&w, "MCP config JSON copied to clipboard!", false);
+                    } else {
+                        append_log(&w, &format!("MCP config JSON:\n{snippet}"));
+                        show_toast(&w, "Clipboard tool not found — printed JSON in Logs tab.", true);
+                    }
+                }
+                Err(e) => show_toast(&w, &format!("Failed to build MCP config: {e:#}"), true),
+            }
+        });
+    }
 }
 
 fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
@@ -981,4 +1023,32 @@ where
             f(w);
         }
     });
+}
+
+fn copy_text_to_clipboard(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::Stdio;
+    for (cmd, args) in [
+        ("wl-copy", &[][..]),
+        ("xclip", &["-selection", "clipboard"][..]),
+        ("xsel", &["--clipboard", "--input"][..]),
+    ] {
+        if let Ok(mut child) = Command::new(cmd)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                if stdin.write_all(text.as_bytes()).is_ok() {
+                    drop(stdin);
+                    if child.wait().map(|s| s.success()).unwrap_or(false) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }

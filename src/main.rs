@@ -78,8 +78,12 @@ enum Commands {
     },
     /// Run the Model Context Protocol (MCP) JSON-RPC server over stdio for AI coding agents
     Mcp,
-    /// Print ready-to-paste MCP client configuration JSON (Claude Code, Cursor, Antigravity)
-    McpConfig,
+    /// Print ready-to-paste MCP client configuration JSON (or auto-install into detected AI agents with `--install`)
+    McpConfig {
+        /// Automatically register `linblox-studio` in detected MCP client configs (Cursor, Claude Code, Antigravity, Windsurf)
+        #[arg(long)]
+        install: bool,
+    },
     /// Show live CDN Studio version, installed build, AI config, detected GPUs, and Wine version
     Status,
     /// Install `.desktop` entry, SVG icon, `.rbxl` MIME types, and `roblox-studio-auth://` login handler
@@ -295,7 +299,23 @@ fn main() -> Result<()> {
             rt.block_on(run_bridge_server(config.ai.bridge_port, state))
         }
         Commands::Mcp => rt.block_on(mcp::run_mcp_stdio_server(&paths, &config)),
-        Commands::McpConfig => mcp::print_mcp_config(),
+        Commands::McpConfig { install } => {
+            if install {
+                let updated = mcp::auto_install_mcp_clients()?;
+                if updated.is_empty() {
+                    println!("! No supported MCP client directories detected (~/.cursor, ~/.claude.json, ~/.gemini/antigravity, ~/.codeium/windsurf).");
+                    println!("  Copy this snippet manually into your AI agent's MCP config:\n");
+                    mcp::print_mcp_config()?;
+                } else {
+                    for (name, path) in updated {
+                        println!("✓ Configured MCP server for {name} -> {}", path.display());
+                    }
+                }
+                Ok(())
+            } else {
+                mcp::print_mcp_config()
+            }
+        }
         Commands::Status => rt.block_on(print_status(&paths, &config)),
         Commands::DesktopInstall => {
             let exe = self_executable_path()?;
