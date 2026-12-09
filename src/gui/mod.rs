@@ -49,6 +49,7 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     });
 
     let ui = AppWindow::new().map_err(|e| anyhow::anyhow!("Failed to create Slint window: {e}"))?;
+    let _ = slint::set_xdg_app_id("linblox-studio");
 
     populate_initial_ui(&ui, &shared);
 

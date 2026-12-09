@@ -432,7 +432,9 @@ async fn apply_wine_ui_polish(
     config: &AppConfig,
     env: &BTreeMap<String, String>,
 ) {
-    let dpi = config.dpi_scale.unwrap_or(108);
+    // Use standard Windows 100% DPI (96) by default; fractional DPIs (e.g. 108) trigger a Qt/DXVK
+    // 1px resize flicker loop on Studio's Device Emulator toolbar.
+    let dpi = config.dpi_scale.unwrap_or(96);
     let graphics_drv = if config.wine_wayland {
         "wayland,x11"
     } else {
