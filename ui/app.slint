@@ -96,6 +96,8 @@ export component AppWindow inherits Window {
     in-out property <string> dpi-scale: "";
     in-out property <bool> unlock-fps: true;
     in-out property <bool> debug-logs: false;
+    in-out property <bool> wine-wayland: false;
+    in-out property <bool> studio-dark-theme: true;
 
     // FFlags & Logs
     in-out property <string> fflags-json: "{\n}";
@@ -791,6 +793,36 @@ export component AppWindow inherits Window {
                                     text <=> root.forced-version;
                                     placeholder-text: "version-xxxxxxxxxxxxxxxx";
                                     edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 16px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: "Dark Theme & ClearType Fonts"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Applies smooth fonts, dark Wine palette, and Hyprland popup fixes"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    checked <=> root.studio-dark-theme;
+                                    toggled => { root.settings-changed(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: "Native Wine Wayland Driver"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Bypass XWayland on Hyprland/Wayland (requires Wine 9+/11+)"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    checked <=> root.wine-wayland;
+                                    toggled => { root.settings-changed(); }
                                 }
                             }
                         }

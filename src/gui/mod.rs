@@ -152,6 +152,8 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
     );
     ui.set_unlock_fps(cfg.unlock_fps);
     ui.set_debug_logs(cfg.debug_logs);
+    ui.set_wine_wayland(cfg.wine_wayland);
+    ui.set_studio_dark_theme(cfg.studio_dark_theme);
 
     // FFlags JSON
     let fflags_pretty = serde_json::to_string_pretty(&cfg.fflags).unwrap_or_else(|_| "{}".into());
@@ -497,6 +499,8 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
             cfg.dpi_scale = w.get_dpi_scale().to_string().trim().parse::<u32>().ok();
             cfg.unlock_fps = w.get_unlock_fps();
             cfg.debug_logs = w.get_debug_logs();
+            cfg.wine_wayland = w.get_wine_wayland();
+            cfg.studio_dark_theme = w.get_studio_dark_theme();
             cfg.auto_check_updates = w.get_auto_check_updates();
 
             if let Err(e) = cfg.save(&shared.paths) {

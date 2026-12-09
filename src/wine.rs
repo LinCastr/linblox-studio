@@ -280,6 +280,11 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
         }
     }
 
+    // Native Wine Wayland driver mode (Wine 9+/11+): unset DISPLAY so winewayland.drv activates.
+    if config.wine_wayland && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        env.insert("DISPLAY".to_string(), String::new());
+    }
+
     // User custom env vars override defaults, except WINEDLLOVERRIDES which was safely merged above.
     for (k, v) in &config.env {
         if k.eq_ignore_ascii_case("WINEDLLOVERRIDES") {
@@ -394,18 +399,9 @@ pub async fn prepare_prefix(
         }
     }
 
-    // Apply custom DPI override if requested.
-    if let Some(dpi) = config.dpi_scale {
-        let _ = reg_add(
-            bins,
-            &env,
-            r"HKCU\Control Panel\Desktop",
-            "LogPixels",
-            "REG_DWORD",
-            &dpi.to_string(),
-        )
-        .await;
-    }
+    // Apply Wine UI polish (ClearType font smoothing, modern font substitutes, Hyprland/XWayland
+    // focus fix, dark palette, Wayland driver preference, and legible default DPI) via a single regedit import.
+    apply_wine_ui_polish(bins, paths, config, &env).await;
 
     // Set non-LIVE Studio channel registry key if specified.
     let ch = config.channel.trim();
@@ -422,6 +418,98 @@ pub async fn prepare_prefix(
     }
 
     Ok(())
+}
+
+/// Applies Wine UI polish in a single `regedit /S` import:
+/// 1. ClearType subpixel font smoothing + modern Linux font substitutes (eliminates jagged fonts)
+/// 2. Hyprland/XWayland focus & popup fixes (`UseTakeFocus=N`, `Managed=Y`, `Decorated=Y`)
+/// 3. Dark Wine palette + Windows `AppsUseLightTheme=0` + Roblox Studio Dark Theme
+/// 4. Native Wine Wayland driver (`wayland,x11`) when enabled in config
+/// 5. Legible default DPI (`108` if user didn't specify a custom `dpi_scale`)
+async fn apply_wine_ui_polish(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    env: &BTreeMap<String, String>,
+) {
+    let dpi = config.dpi_scale.unwrap_or(108);
+    let graphics_drv = if config.wine_wayland {
+        "wayland,x11"
+    } else {
+        "x11,wayland"
+    };
+
+    let mut reg = format!(
+        concat!(
+            "Windows Registry Editor Version 5.00\r\n\r\n",
+            "[HKEY_CURRENT_USER\\Control Panel\\Desktop]\r\n",
+            "\"FontSmoothing\"=\"2\"\r\n",
+            "\"FontSmoothingType\"=dword:00000002\r\n",
+            "\"FontSmoothingOrientation\"=dword:00000001\r\n",
+            "\"FontSmoothingGamma\"=dword:00000578\r\n",
+            "\"LogPixels\"=dword:{dpi:08x}\r\n\r\n",
+            "[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes]\r\n",
+            "\"Segoe UI\"=\"Noto Sans\"\r\n",
+            "\"MS Shell Dlg\"=\"Noto Sans\"\r\n",
+            "\"MS Shell Dlg 2\"=\"Noto Sans\"\r\n",
+            "\"Tahoma\"=\"Noto Sans\"\r\n",
+            "\"Arial\"=\"Noto Sans\"\r\n",
+            "\"Consolas\"=\"DejaVu Sans Mono\"\r\n\r\n",
+            "[HKEY_CURRENT_USER\\Software\\Wine\\X11 Driver]\r\n",
+            "\"UseTakeFocus\"=\"N\"\r\n",
+            "\"Managed\"=\"Y\"\r\n",
+            "\"Decorated\"=\"Y\"\r\n\r\n",
+            "[HKEY_CURRENT_USER\\Software\\Wine\\Drivers]\r\n",
+            "\"Graphics\"=\"{graphics_drv}\"\r\n\r\n",
+        ),
+        dpi = dpi,
+        graphics_drv = graphics_drv,
+    );
+
+    if config.studio_dark_theme {
+        reg.push_str(concat!(
+            "[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize]\r\n",
+            "\"AppsUseLightTheme\"=dword:00000000\r\n",
+            "\"SystemUsesLightTheme\"=dword:00000000\r\n\r\n",
+            "[HKEY_CURRENT_USER\\Control Panel\\Colors]\r\n",
+            "\"ActiveBorder\"=\"34 48 71\"\r\n",
+            "\"ActiveTitle\"=\"19 27 42\"\r\n",
+            "\"AppWorkSpace\"=\"15 23 42\"\r\n",
+            "\"Background\"=\"11 15 23\"\r\n",
+            "\"ButtonAlternateFace\"=\"30 41 59\"\r\n",
+            "\"ButtonDkShadow\"=\"15 23 42\"\r\n",
+            "\"ButtonFace\"=\"30 41 59\"\r\n",
+            "\"ButtonHilight\"=\"51 65 85\"\r\n",
+            "\"ButtonLight\"=\"41 53 72\"\r\n",
+            "\"ButtonShadow\"=\"20 29 46\"\r\n",
+            "\"ButtonText\"=\"241 245 249\"\r\n",
+            "\"GrayText\"=\"148 163 184\"\r\n",
+            "\"Hilight\"=\"14 165 233\"\r\n",
+            "\"HilightText\"=\"255 255 255\"\r\n",
+            "\"InactiveBorder\"=\"26 37 56\"\r\n",
+            "\"InactiveTitle\"=\"15 23 42\"\r\n",
+            "\"InactiveTitleText\"=\"148 163 184\"\r\n",
+            "\"InfoText\"=\"241 245 249\"\r\n",
+            "\"InfoWindow\"=\"19 27 42\"\r\n",
+            "\"Menu\"=\"19 27 42\"\r\n",
+            "\"MenuBar\"=\"19 27 42\"\r\n",
+            "\"MenuHilight\"=\"14 165 233\"\r\n",
+            "\"MenuText\"=\"241 245 249\"\r\n",
+            "\"Scrollbar\"=\"30 41 59\"\r\n",
+            "\"TitleText\"=\"241 245 249\"\r\n",
+            "\"Window\"=\"19 27 42\"\r\n",
+            "\"WindowFrame\"=\"34 48 71\"\r\n",
+            "\"WindowText\"=\"241 245 249\"\r\n\r\n",
+            "[HKEY_CURRENT_USER\\Software\\Roblox\\RobloxStudio\\QSettings\\Studio]\r\n",
+            "\"Theme\"=\"Dark\"\r\n\r\n",
+        ));
+    }
+
+    let reg_path = paths.cache_dir.join("linblox-ui-polish.reg");
+    if fs::write(&reg_path, reg).is_ok() {
+        let win_reg_path = linux_to_wine_path(&reg_path);
+        let _ = run_wine_tool(&bins.wine, &["regedit", "/S", &win_reg_path], env).await;
+    }
 }
 
 async fn reg_add(
