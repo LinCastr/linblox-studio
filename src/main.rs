@@ -7,6 +7,7 @@ mod desktop;
 mod dxvk;
 mod gpu;
 mod gui;
+mod mcp;
 mod paths;
 mod plugin;
 mod prefabs;
@@ -17,7 +18,7 @@ mod wine;
 
 use crate::ai::generate_blueprint_from_prompt;
 use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client};
-use crate::bridge::{run_bridge_server, BridgeState};
+use crate::bridge::{run_bridge_server, set_remote_active_project, BridgeState};
 use crate::cdn::{fetch_latest_version, ProgressCallback};
 use crate::config::{AiProvider, AppConfig, InstallState};
 use crate::desktop::{install_desktop_integration, is_desktop_registered};
@@ -75,6 +76,10 @@ enum Commands {
         #[arg(long)]
         project: Option<PathBuf>,
     },
+    /// Run the Model Context Protocol (MCP) JSON-RPC server over stdio for AI coding agents
+    Mcp,
+    /// Print ready-to-paste MCP client configuration JSON (Claude Code, Cursor, Antigravity)
+    McpConfig,
     /// Show live CDN Studio version, installed build, AI config, detected GPUs, and Wine version
     Status,
     /// Install `.desktop` entry, SVG icon, `.rbxl` MIME types, and `roblox-studio-auth://` login handler
@@ -135,14 +140,23 @@ enum AiCommands {
 }
 
 fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let is_mcp_stdio = matches!(cli.command, Some(Commands::Mcp));
+
     tracing_subscriber::fmt()
+        .with_writer(move || -> Box<dyn std::io::Write> {
+            if is_mcp_stdio {
+                Box::new(std::io::stderr())
+            } else {
+                Box::new(std::io::stdout())
+            }
+        })
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
 
-    let cli = Cli::parse();
     let paths = AppPaths::resolve()?;
     paths.ensure_dirs()?;
     let config = AppConfig::load(&paths)?;
@@ -218,6 +232,18 @@ fn main() -> Result<()> {
                 ai_cfg.watch_live_sync = true;
                 let _ = install_studio_ai_plugin(&paths, ai_cfg.bridge_port);
                 let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
+                if rt
+                    .block_on(set_remote_active_project(ai_cfg.bridge_port, &project_dir))
+                    .is_ok()
+                {
+                    println!(
+                        "✓ Attached '{}' ({}) to running Linblox Studio bridge on http://127.0.0.1:{}",
+                        bp.name,
+                        rbxlx_path.display(),
+                        ai_cfg.bridge_port
+                    );
+                    return Ok(());
+                }
                 println!(
                     "✓ Watching '{}' ({}) via kernel inotify on http://127.0.0.1:{}",
                     bp.name,
@@ -268,6 +294,8 @@ fn main() -> Result<()> {
             let state = BridgeState::new(config.ai.clone(), project);
             rt.block_on(run_bridge_server(config.ai.bridge_port, state))
         }
+        Commands::Mcp => rt.block_on(mcp::run_mcp_stdio_server(&paths, &config)),
+        Commands::McpConfig => mcp::print_mcp_config(),
         Commands::Status => rt.block_on(print_status(&paths, &config)),
         Commands::DesktopInstall => {
             let exe = self_executable_path()?;

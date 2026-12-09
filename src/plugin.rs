@@ -36,7 +36,7 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
 
 fn build_plugin_luau_source(bridge_port: u16) -> String {
     format!(
-        r#"-- Linblox AI Studio Companion Plugin (Auto-installed by linblox-studio on Linux)
+        r##"-- Linblox AI Studio Companion Plugin (Auto-installed by linblox-studio on Linux)
 if not plugin then return end
 
 local HttpService = game:GetService("HttpService")
@@ -536,6 +536,457 @@ exportBtn.MouseButton1Click:Connect(function()
 		end
 	end)
 end)
-"#
+
+-- ============================================================================
+-- Bidirectional MCP / AI Agent RPC Bridge + LogService Output Streaming
+-- ============================================================================
+local LogService = game:GetService("LogService")
+local CollectionService = game:GetService("CollectionService")
+
+local DEFAULT_ROOT_SERVICES = {{
+	"Workspace",
+	"ReplicatedStorage",
+	"ServerScriptService",
+	"ServerStorage",
+	"StarterGui",
+	"StarterPack",
+	"StarterPlayer",
+	"Lighting",
+	"SoundService",
+}}
+
+local function splitPath(pathStr)
+	local parts = {{}}
+	if not pathStr or pathStr == "" then return parts end
+	for seg in string.gmatch(pathStr, "[^/\\.]+") do
+		if seg ~= "game" then
+			table.insert(parts, seg)
+		end
+	end
+	return parts
+end
+
+local function instancePath(inst)
+	local segs = {{}}
+	local cur = inst
+	while cur and cur ~= game do
+		table.insert(segs, 1, cur.Name)
+		cur = cur.Parent
+	end
+	return table.concat(segs, "/")
+end
+
+local function resolveInstance(pathStr)
+	local segs = splitPath(pathStr)
+	if #segs == 0 then return game end
+	local cur = game:FindFirstChild(segs[1])
+	if not cur then
+		local ok, svc = pcall(function() return game:GetService(segs[1]) end)
+		if ok then cur = svc end
+	end
+	if not cur then return nil end
+	for i = 2, #segs do
+		cur = cur:FindFirstChild(segs[i])
+		if not cur then return nil end
+	end
+	return cur
+end
+
+local function ensureParentPath(pathStr, createMissing)
+	local segs = splitPath(pathStr)
+	if #segs == 0 then return workspace end
+	local cur = game:FindFirstChild(segs[1])
+	if not cur then
+		local ok, svc = pcall(function() return game:GetService(segs[1]) end)
+		if ok then cur = svc end
+	end
+	if not cur then return nil end
+	for i = 2, #segs do
+		local child = cur:FindFirstChild(segs[i])
+		if not child then
+			if not createMissing then return nil end
+			child = Instance.new("Folder")
+			child.Name = segs[i]
+			child.Parent = cur
+		end
+		cur = child
+	end
+	return cur
+end
+
+local function serializeValue(val)
+	local t = typeof(val)
+	if t == "string" or t == "number" or t == "boolean" then
+		return val
+	elseif t == "Vector3" then
+		return {{ val.X, val.Y, val.Z }}
+	elseif t == "Color3" then
+		return {{ math.round(val.R * 255), math.round(val.G * 255), math.round(val.B * 255) }}
+	elseif t == "UDim2" then
+		return {{ val.X.Scale, val.X.Offset, val.Y.Scale, val.Y.Offset }}
+	elseif t == "EnumItem" then
+		return tostring(val)
+	elseif t == "Instance" then
+		return instancePath(val)
+	else
+		return tostring(val)
+	end
+end
+
+local function coercePropertyValue(inst, propName, rawVal)
+	local okCur, curVal = pcall(function() return inst[propName] end)
+	if not okCur then
+		return rawVal
+	end
+	local curType = typeof(curVal)
+	if curType == "Vector3" and type(rawVal) == "table" and #rawVal >= 3 then
+		return Vector3.new(rawVal[1], rawVal[2], rawVal[3])
+	elseif curType == "Color3" and type(rawVal) == "table" and #rawVal >= 3 then
+		if rawVal[1] > 1 or rawVal[2] > 1 or rawVal[3] > 1 then
+			return Color3.fromRGB(rawVal[1], rawVal[2], rawVal[3])
+		end
+		return Color3.new(rawVal[1], rawVal[2], rawVal[3])
+	elseif curType == "UDim2" and type(rawVal) == "table" and #rawVal >= 4 then
+		return UDim2.new(rawVal[1], rawVal[2], rawVal[3], rawVal[4])
+	elseif curType == "UDim" and type(rawVal) == "table" and #rawVal >= 2 then
+		return UDim.new(rawVal[1], rawVal[2])
+	elseif curType == "CFrame" and type(rawVal) == "table" and #rawVal >= 3 then
+		if #rawVal >= 6 then
+			return CFrame.new(rawVal[1], rawVal[2], rawVal[3]) * CFrame.Angles(math.rad(rawVal[4]), math.rad(rawVal[5]), math.rad(rawVal[6]))
+		end
+		return CFrame.new(rawVal[1], rawVal[2], rawVal[3])
+	elseif curType == "EnumItem" and type(rawVal) == "string" then
+		local enumType = curVal.EnumType
+		local clean = rawVal:gsub("^Enum%.[^%.]+%.", "")
+		local okE, item = pcall(function() return enumType[clean] end)
+		if okE and item then return item end
+	end
+	return rawVal
+end
+
+local function applyPropsAttrsTags(inst, props, attrs, tags)
+	local warnings = {{}}
+	if type(props) == "table" then
+		for k, v in pairs(props) do
+			if k ~= "Parent" then
+				local coerced = coercePropertyValue(inst, k, v)
+				local ok, err = pcall(function() inst[k] = coerced end)
+				if not ok then
+					table.insert(warnings, k .. ": " .. tostring(err))
+				end
+			end
+		end
+	end
+	if type(attrs) == "table" then
+		for k, v in pairs(attrs) do
+			pcall(function() inst:SetAttribute(k, v) end)
+		end
+	end
+	if type(tags) == "table" then
+		for _, tag in ipairs(tags) do
+			pcall(function() CollectionService:AddTag(inst, tostring(tag)) end)
+		end
+	end
+	return warnings
+end
+
+local function buildTreeNode(inst, depth, maxDepth, counter)
+	counter.count = counter.count + 1
+	local node = {{
+		name = inst.Name,
+		class_name = inst.ClassName,
+		path = instancePath(inst),
+		child_count = #inst:GetChildren(),
+	}}
+	local tags = CollectionService:GetTags(inst)
+	if #tags > 0 then node.tags = tags end
+	if depth < maxDepth and counter.count < counter.limit then
+		local kids = {{}}
+		for _, ch in ipairs(inst:GetChildren()) do
+			if counter.count >= counter.limit then break end
+			table.insert(kids, buildTreeNode(ch, depth + 1, maxDepth, counter))
+		end
+		if #kids > 0 then node.children = kids end
+	end
+	return node
+end
+
+local function inspectInstance(inst)
+	local props = {{}}
+	local candidateProps = {{
+		"Position", "Size", "Color", "Material", "Anchored", "CanCollide", "Transparency",
+		"Shape", "Reflectance", "Value", "Text", "Visible", "Enabled", "Disabled",
+		"Brightness", "Range", "ClockTime", "SoundId", "Volume", "Playing", "Looped",
+		"ActionText", "ObjectText", "MaxActivationDistance", "MeshId", "TextureId",
+	}}
+	for _, p in ipairs(candidateProps) do
+		local ok, val = pcall(function() return inst[p] end)
+		if ok and val ~= nil then
+			props[p] = serializeValue(val)
+		end
+	end
+	local attrs = {{}}
+	for k, v in pairs(inst:GetAttributes()) do
+		attrs[k] = serializeValue(v)
+	end
+	local children = {{}}
+	for _, ch in ipairs(inst:GetChildren()) do
+		table.insert(children, {{ name = ch.Name, class_name = ch.ClassName, path = instancePath(ch) }})
+	end
+	local result = {{
+		name = inst.Name,
+		class_name = inst.ClassName,
+		path = instancePath(inst),
+		properties = props,
+		attributes = attrs,
+		tags = CollectionService:GetTags(inst),
+		children = children,
+	}}
+	if inst:IsA("LuaSourceContainer") then
+		result.source = inst.Source
+	end
+	return result
+end
+
+local function handleRpcCommand(cmd)
+	local action = cmd.action
+	local p = cmd.params or {{}}
+
+	if action == "get_tree" then
+		local maxDepth = tonumber(p.depth) or 3
+		local limit = tonumber(p.max_nodes) or 400
+		local counter = {{ count = 0, limit = limit }}
+		if p.path and p.path ~= "" then
+			local target = resolveInstance(p.path)
+			if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+			return true, buildTreeNode(target, 0, maxDepth, counter), nil
+		end
+		local roots = {{}}
+		for _, svcName in ipairs(DEFAULT_ROOT_SERVICES) do
+			local ok, svc = pcall(function() return game:GetService(svcName) end)
+			if ok and svc then
+				table.insert(roots, buildTreeNode(svc, 0, maxDepth, counter))
+			end
+		end
+		return true, {{ services = roots, truncated = counter.count >= limit }}, nil
+
+	elseif action == "get_instance" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+		return true, inspectInstance(target), nil
+
+	elseif action == "read_script" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Script not found: " .. tostring(p.path) end
+		if not target:IsA("LuaSourceContainer") then
+			return false, nil, "Instance is not a script (" .. target.ClassName .. ")"
+		end
+		return true, {{
+			path = instancePath(target),
+			name = target.Name,
+			class_name = target.ClassName,
+			source = target.Source,
+		}}, nil
+
+	elseif action == "write_script" then
+		local segs = splitPath(p.path)
+		if #segs < 2 then return false, nil, "Path must include parent service and script name (e.g. ServerScriptService/MyScript)" end
+		local scriptName = table.remove(segs)
+		local parentPath = table.concat(segs, "/")
+		local parent = ensureParentPath(parentPath, p.create_parents ~= false)
+		if not parent then return false, nil, "Parent path not found: " .. parentPath end
+		local className = p.class_name or "Script"
+		if className ~= "Script" and className ~= "LocalScript" and className ~= "ModuleScript" then
+			return false, nil, "class_name must be Script, LocalScript, or ModuleScript"
+		end
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP write_script")
+		local inst = upsertScript(parent, className, scriptName, tostring(p.source or ""))
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(inst), class_name = inst.ClassName, length = #inst.Source }}, nil
+
+	elseif action == "create_instance" then
+		local className = tostring(p.class_name or "Part")
+		local parent = ensureParentPath(p.parent or "Workspace", p.create_parents ~= false)
+		if not parent then return false, nil, "Parent not found: " .. tostring(p.parent) end
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP create_instance")
+		local okNew, inst = pcall(function() return Instance.new(className) end)
+		if not okNew or not inst then
+			if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Cancel) end
+			return false, nil, "Failed to create class '" .. className .. "': " .. tostring(inst)
+		end
+		if p.name and #tostring(p.name) > 0 then inst.Name = tostring(p.name) end
+		local warnings = applyPropsAttrsTags(inst, p.properties, p.attributes, p.tags)
+		if p.source and inst:IsA("LuaSourceContainer") then
+			inst.Source = tostring(p.source)
+		end
+		inst.Parent = parent
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(inst), class_name = inst.ClassName, warnings = warnings }}, nil
+
+	elseif action == "set_properties" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP set_properties")
+		local warnings = applyPropsAttrsTags(target, p.properties, p.attributes, p.tags)
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(target), warnings = warnings }}, nil
+
+	elseif action == "delete_instance" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+		if target == game or target.Parent == game then
+			return false, nil, "Refusing to delete top-level service"
+		end
+		local removedPath = instancePath(target)
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP delete_instance")
+		target:Destroy()
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ deleted = removedPath }}, nil
+
+	elseif action == "get_selection" then
+		local paths = {{}}
+		for _, inst in ipairs(Selection:Get()) do
+			table.insert(paths, {{ path = instancePath(inst), class_name = inst.ClassName }})
+		end
+		return true, {{ selection = paths }}, nil
+
+	elseif action == "set_selection" then
+		local insts = {{}}
+		if type(p.paths) == "table" then
+			for _, sp in ipairs(p.paths) do
+				local found = resolveInstance(sp)
+				if found then table.insert(insts, found) end
+			end
+		end
+		Selection:Set(insts)
+		return true, {{ selected_count = #insts }}, nil
+
+	elseif action == "insert_asset" then
+		local assetId = tostring(p.asset_id or ""):gsub("[^0-9]", "")
+		if #assetId == 0 then return false, nil, "Invalid asset_id" end
+		local parent = ensureParentPath(p.parent or "Workspace", true)
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP insert_asset")
+		local okGet, objs = pcall(function() return game:GetObjects("rbxassetid://" .. assetId) end)
+		if not okGet or type(objs) ~= "table" then
+			if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Cancel) end
+			return false, nil, "GetObjects failed: " .. tostring(objs)
+		end
+		local inserted = {{}}
+		for _, obj in ipairs(objs) do
+			obj.Parent = parent
+			table.insert(inserted, instancePath(obj))
+		end
+		if #objs > 0 then Selection:Set(objs) end
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ inserted = inserted }}, nil
+
+	elseif action == "run_luau" then
+		local code = tostring(p.code or "")
+		if #code == 0 then return false, nil, "Empty Luau code" end
+		local fn, compileErr = loadstring(code)
+		if not fn then return false, nil, "Luau syntax error: " .. tostring(compileErr) end
+		local captured = {{}}
+		local env = setmetatable({{
+			print = function(...)
+				local args = {{ ... }}
+				local strs = {{}}
+				for i = 1, select("#", ...) do strs[i] = tostring(args[i]) end
+				table.insert(captured, table.concat(strs, "\t"))
+			end,
+			warn = function(...)
+				local args = {{ ... }}
+				local strs = {{}}
+				for i = 1, select("#", ...) do strs[i] = tostring(args[i]) end
+				table.insert(captured, "[WARN] " .. table.concat(strs, "\t"))
+			end,
+		}}, {{ __index = getfenv(0) }})
+		setfenv(fn, env)
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP run_luau")
+		local okRun, retVal = pcall(fn)
+		if rec then
+			ChangeHistoryService:FinishRecording(
+				rec,
+				okRun and Enum.FinishRecordingOperation.Commit or Enum.FinishRecordingOperation.Cancel
+			)
+		end
+		if not okRun then
+			return false, {{ output = captured }}, "Luau runtime error: " .. tostring(retVal)
+		end
+		return true, {{ returned = serializeValue(retVal), output = captured }}, nil
+	end
+
+	return false, nil, "Unknown RPC action: " .. tostring(action)
+end
+
+-- Stream Studio LogService.MessageOut to bridge ring buffer
+local pendingLogs = {{}}
+LogService.MessageOut:Connect(function(message, msgType)
+	local level = "output"
+	if msgType == Enum.MessageType.MessageWarning then
+		level = "warn"
+	elseif msgType == Enum.MessageType.MessageError then
+		level = "error"
+	elseif msgType == Enum.MessageType.MessageInfo then
+		level = "info"
+	end
+	table.insert(pendingLogs, {{ level = level, message = tostring(message) }})
+	if #pendingLogs > 100 then
+		table.remove(pendingLogs, 1)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(1.2)
+		if #pendingLogs > 0 then
+			local batch = pendingLogs
+			pendingLogs = {{}}
+			pcall(function()
+				HttpService:RequestAsync({{
+					Url = BRIDGE_URL .. "/studio/logs",
+					Method = "POST",
+					Headers = {{ ["Content-Type"] = "application/json" }},
+					Body = HttpService:JSONEncode({{ entries = batch }}),
+				}})
+			end)
+		end
+	end
+end)
+
+-- Long-polling RPC loop (auto-starts so external MCP agents work without manual clicking)
+task.spawn(function()
+	while true do
+		local ok, resp = pcall(function()
+			return HttpService:RequestAsync({{
+				Url = BRIDGE_URL .. "/studio/poll",
+				Method = "GET",
+			}})
+		end)
+		if ok and resp.StatusCode == 200 then
+			local okDec, payload = pcall(function() return HttpService:JSONDecode(resp.Body) end)
+			if okDec and payload and payload.command then
+				local cmd = payload.command
+				local okExec, okRpc, data, errMsg = pcall(handleRpcCommand, cmd)
+				local resultBody
+				if not okExec then
+					resultBody = {{ id = cmd.id, ok = false, error = "Plugin exception: " .. tostring(okRpc) }}
+				else
+					resultBody = {{ id = cmd.id, ok = okRpc, data = data, error = errMsg }}
+				end
+				pcall(function()
+					HttpService:RequestAsync({{
+						Url = BRIDGE_URL .. "/studio/result",
+						Method = "POST",
+						Headers = {{ ["Content-Type"] = "application/json" }},
+						Body = HttpService:JSONEncode(resultBody),
+					}})
+				end)
+			end
+		else
+			task.wait(2.0)
+		end
+	end
+end)
+"##
     )
 }

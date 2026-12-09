@@ -64,6 +64,12 @@ cargo build --release
 # Generate or inject 3D procedural prefabs (vehicle | door | inventory | showcase)
 ./target/release/linblox-studio ai prefab showcase
 
+# Run the native MCP server over stdio for AI coding agents (Claude Code, Cursor, Antigravity)
+./target/release/linblox-studio mcp
+
+# Print ready-to-paste MCP client JSON config
+./target/release/linblox-studio mcp-config
+
 # Register desktop launcher & browser OAuth login handler
 ./target/release/linblox-studio desktop-install
 ```

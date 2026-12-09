@@ -26,14 +26,15 @@ pub async fn watch_project_luau_dir(
     }
     let owned_fd = unsafe { OwnedFd::from_raw_fd(fd) };
 
-    let watch_dirs = [
+    let watch_roots = [
+        project_dir.clone(),
         project_dir.join("src").join("server"),
         project_dir.join("src").join("client"),
         project_dir.join("src").join("shared"),
     ];
-    for d in &watch_dirs {
-        fs::create_dir_all(d)?;
-        add_inotify_watch(owned_fd.as_raw_fd(), d)?;
+    for root in &watch_roots {
+        fs::create_dir_all(root)?;
+        add_inotify_watch_recursive(owned_fd.as_raw_fd(), root, root == &project_dir)?;
     }
 
     let async_fd = unsafe { AsyncFd::register(owned_fd) }
@@ -103,6 +104,22 @@ pub async fn watch_project_luau_dir(
     }
 }
 
+fn add_inotify_watch_recursive(raw_fd: i32, dir: &Path, root_only: bool) -> Result<()> {
+    add_inotify_watch(raw_fd, dir)?;
+    if root_only {
+        return Ok(());
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let _ = add_inotify_watch_recursive(raw_fd, &path, false);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn add_inotify_watch(raw_fd: i32, dir: &Path) -> Result<()> {
     let c_path = CString::new(dir.as_os_str().as_encoded_bytes())
         .with_context(|| format!("Invalid path for inotify: {}", dir.display()))?;
@@ -133,7 +150,10 @@ fn parse_inotify_luau_events(bytes: &[u8]) -> bool {
             let raw_name = &bytes[name_start..name_end];
             let nul_pos = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
             let fname = String::from_utf8_lossy(&raw_name[..nul_pos]);
-            if fname.ends_with(".luau") || fname.ends_with(".lua") {
+            if fname.ends_with(".luau")
+                || fname.ends_with(".lua")
+                || fname == "linblox.project.json"
+            {
                 matched = true;
             }
         }
