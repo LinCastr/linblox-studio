@@ -11,6 +11,7 @@ mod paths;
 mod plugin;
 mod prefabs;
 mod rbxlx;
+mod updater;
 mod watcher;
 mod wine;
 
@@ -49,7 +50,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Open the GTK4/Libadwaita Studio & AI Game Creator GUI (default when no args are given)
+    /// Open the Slint Studio & AI Game Creator GUI (default when no args are given)
     Gui,
     /// Automatically install/update Roblox Studio + DXVK + AI Plugin and launch RobloxStudioBeta.exe
     Launch {
@@ -88,6 +89,12 @@ enum Commands {
     Clean {
         #[arg(long)]
         all: bool,
+    },
+    /// Check for and install Linblox Studio self-updates from GitHub Releases
+    Update {
+        /// Only check if a newer version is available without installing
+        #[arg(long)]
+        check: bool,
     },
 }
 
@@ -305,6 +312,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Commands::Update { check } => rt.block_on(cli_update(check)),
     }
 }
 
@@ -416,5 +424,39 @@ async fn print_status(paths: &AppPaths, config: &AppConfig) -> Result<()> {
         Err(e) => println!("Live CDN Build : Error ({e})"),
     }
 
+    Ok(())
+}
+
+async fn cli_update(check_only: bool) -> Result<()> {
+    println!(
+        "→ Checking GitHub Releases for Linblox Studio updates (current: v{})...",
+        updater::CURRENT_VERSION
+    );
+    let info = updater::check_for_updates().await?;
+    if !info.update_available {
+        println!(
+            "✓ You are already running the latest version (v{}).",
+            info.current_version
+        );
+        return Ok(());
+    }
+
+    println!(
+        "→ Update available: v{} -> {} ({})",
+        info.current_version, info.tag_name, info.asset_name
+    );
+    if check_only {
+        println!("  Release page: {}", info.release_url);
+        println!("  Run `linblox-studio update` to install.");
+        return Ok(());
+    }
+
+    let cb = cli_progress_printer();
+    let updated_path = updater::perform_self_update(&info, Some(cb)).await?;
+    println!(
+        "\n✓ Updated {} to {}!",
+        updated_path.display(),
+        info.tag_name
+    );
     Ok(())
 }

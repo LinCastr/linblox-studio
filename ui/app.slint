@@ -1,0 +1,950 @@
+import { ComboBox, LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    NavItem, PrimaryButton, SecondaryButton, DangerButton,
+    ChipButton, SectionCard, StatTile, ToggleSwitch
+} from "components.slint";
+
+export struct ProjectItem {
+    name: string,
+    path: string,
+    rbxlx-path: string,
+}
+
+export component AppWindow inherits Window {
+    title: "Linblox Studio";
+    icon: @image-url("../packaging/linblox-studio.png");
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    min-width: 920px;
+    min-height: 620px;
+    background: Theme.bg;
+
+    // Navigation
+    in-out property <int> active-tab: 0;
+
+    // Global busy & progress
+    in-out property <bool> busy: false;
+    in-out property <string> progress-stage: "Ready";
+    in-out property <string> progress-detail: "Linblox Studio is ready.";
+    in-out property <float> progress-value: 0.0;
+
+    // Toast notification
+    in-out property <bool> toast-visible: false;
+    in-out property <string> toast-message: "";
+    in-out property <bool> toast-is-error: false;
+
+    // App version & updates
+    in-out property <string> app-version: "0.2.0";
+    in-out property <bool> update-available: false;
+    in-out property <string> update-latest-tag: "";
+    in-out property <string> update-status: "Not checked yet";
+    in-out property <bool> auto-check-updates: true;
+
+    // Bridge status
+    in-out property <bool> bridge-online: true;
+    in-out property <string> bridge-label: "127.0.0.1:44871";
+
+    // Dashboard stats
+    in-out property <string> installed-version: "Not installed";
+    in-out property <string> installed-guid: "Click Install or Launch to download";
+    in-out property <bool> studio-installed: false;
+    in-out property <string> live-cdn-version: "Checking CDN...";
+    in-out property <string> live-cdn-guid: "";
+    in-out property <string> gpu-summary: "Detecting...";
+    in-out property <string> gpu-sub: "";
+    in-out property <string> wine-summary: "Detecting...";
+    in-out property <string> desktop-status: "Not registered";
+    in-out property <bool> desktop-registered: false;
+
+    // AI Creator state
+    in-out property <[string]> ai-providers: [
+        "Instant Game Architect (Built-in)",
+        "Local Ollama LLM",
+        "Google Gemini API",
+        "OpenAI-Compatible API"
+    ];
+    in-out property <int> ai-provider-index: 0;
+    in-out property <string> ai-model: "architect-v2";
+    in-out property <string> ai-api-key: "";
+    in-out property <string> ai-base-url: "http://127.0.0.1:11434";
+    in-out property <string> ai-prompt: "";
+    in-out property <[ProjectItem]> local-projects: [];
+
+    // Settings state
+    in-out property <[string]> renderer-options: [
+        "DXVK (D3D11 over Vulkan — Recommended)",
+        "Native Vulkan",
+        "WineD3D (D3D11 over OpenGL)",
+        "OpenGL"
+    ];
+    in-out property <int> renderer-index: 0;
+    in-out property <string> dxvk-version: "3.2";
+    in-out property <[string]> gpu-options: ["Auto (Best Discrete GPU)"];
+    in-out property <int> gpu-index: 0;
+    in-out property <[string]> wine-source-options: [
+        "System Wine (/usr/bin/wine)",
+        "Patched Studio Wine (Auto-download Kombucha)",
+        "Custom Wine Root Directory"
+    ];
+    in-out property <int> wine-source-index: 0;
+    in-out property <string> custom-wine-root: "";
+    in-out property <string> studio-channel: "";
+    in-out property <string> forced-version: "";
+    in-out property <bool> virtual-desktop: false;
+    in-out property <string> virtual-desktop-res: "1920x1080";
+    in-out property <string> dpi-scale: "";
+    in-out property <bool> unlock-fps: true;
+    in-out property <bool> debug-logs: false;
+
+    // FFlags & Logs
+    in-out property <string> fflags-json: "{\n}";
+    in-out property <string> logs-text: "";
+
+    // Callbacks — Dashboard
+    callback launch-studio();
+    callback install-studio();
+    callback open-place-file();
+    callback refresh-cdn();
+
+    // Callbacks — AI Studio
+    callback ai-provider-changed(int);
+    callback ai-settings-changed();
+    callback generate-game(bool);
+    callback spawn-prefab-project(string);
+    callback open-projects-folder();
+    callback refresh-projects();
+    callback open-project-in-studio(string);
+    callback rebuild-project(string);
+
+    // Callbacks — Settings & Tools
+    callback settings-changed();
+    callback register-desktop();
+    callback install-webview2();
+    callback open-winecfg();
+    callback open-regedit();
+    callback open-data-folder();
+    callback kill-wineserver();
+
+    // Callbacks — Updates
+    callback check-updates();
+    callback install-update();
+
+    // Callbacks — FFlags & Logs
+    callback save-fflags();
+    callback load-studio-log();
+    callback clear-logs();
+
+    HorizontalLayout {
+        // ==================== SIDEBAR ====================
+        Rectangle {
+            width: 232px;
+            background: Theme.sidebar-bg;
+            border-width: 0px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                // Brand header
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-bottom: 12px;
+                    alignment: start;
+
+                    Image {
+                        source: @image-url("../packaging/linblox-studio.png");
+                        width: 36px;
+                        height: 36px;
+                        image-fit: contain;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: "Linblox Studio";
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: "v" + root.app-version + " • Linux";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                // Navigation items
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 4px;
+
+                    NavItem {
+                        icon-text: "▶";
+                        label: "Studio";
+                        active: root.active-tab == 0;
+                        clicked => { root.active-tab = 0; }
+                    }
+                    NavItem {
+                        icon-text: "✦";
+                        label: "AI Studio";
+                        active: root.active-tab == 1;
+                        clicked => { root.active-tab = 1; }
+                    }
+                    NavItem {
+                        icon-text: "⚙";
+                        label: "Settings & Wine";
+                        active: root.active-tab == 2;
+                        clicked => { root.active-tab = 2; }
+                    }
+                    NavItem {
+                        icon-text: "⌘";
+                        label: "FFlags & Logs";
+                        active: root.active-tab == 3;
+                        clicked => { root.active-tab = 3; }
+                    }
+                }
+
+                // Spacer
+                Rectangle { vertical-stretch: 1; }
+
+                // Update banner card (shown when a newer release exists)
+                if root.update-available : Rectangle {
+                    background: Theme.accent-soft;
+                    border-width: 1px;
+                    border-color: #0EA5E966;
+                    border-radius: Theme.radius-md;
+
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        Text {
+                            text: "Update " + root.update-latest-tag + " ready";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.accent-hover;
+                        }
+                        PrimaryButton {
+                            label: "Update Now";
+                            height: 30px;
+                            enabled: !root.busy;
+                            clicked => { root.install-update(); }
+                        }
+                    }
+                }
+
+                // Bridge status pill
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    border-radius: Theme.radius-md;
+
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: root.bridge-online ? Theme.success : Theme.danger;
+                            y: (parent.height - self.height) / 2;
+                        }
+
+                        VerticalLayout {
+                            spacing: 1px;
+                            Text {
+                                text: root.bridge-online ? "AI Bridge Online" : "AI Bridge Offline";
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: root.bridge-label;
+                                font-size: 10.5px;
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sidebar divider
+        Rectangle { width: 1px; background: Theme.border-subtle; }
+
+        // ==================== MAIN CONTENT ====================
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            // Toast bar
+            if root.toast-visible : Rectangle {
+                background: root.toast-is-error ? Theme.danger-soft : Theme.success-soft;
+                border-width: 0px;
+
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 16px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+
+                    Text {
+                        text: root.toast-message;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        color: root.toast-is-error ? #FCA5A5 : #A7F3D0;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+
+                    SecondaryButton {
+                        label: "Dismiss";
+                        height: 28px;
+                        min-width: 72px;
+                        clicked => { root.toast-visible = false; }
+                    }
+                }
+            }
+
+            // Tab body
+            ScrollView {
+                vertical-stretch: 1;
+
+                // ---------------- TAB 0: STUDIO DASHBOARD ----------------
+                if root.active-tab == 0 : VerticalLayout {
+                    padding: 24px;
+                    spacing: 18px;
+
+                    // Hero card
+                    Rectangle {
+                        background: @linear-gradient(135deg, #132238 0%, #101827 100%);
+                        border-width: 1px;
+                        border-color: #0EA5E944;
+                        border-radius: Theme.radius-lg;
+
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 14px;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Roblox Studio for Linux";
+                                        font-size: 22px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                    }
+                                    Text {
+                                        text: "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio.";
+                                        font-size: 13px;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: start;
+
+                                PrimaryButton {
+                                    label: root.busy ? "Working..." : "▶  Launch Roblox Studio";
+                                    min-width: 200px;
+                                    enabled: !root.busy;
+                                    clicked => { root.launch-studio(); }
+                                }
+                                SecondaryButton {
+                                    label: "Install / Update Studio";
+                                    enabled: !root.busy;
+                                    clicked => { root.install-studio(); }
+                                }
+                                SecondaryButton {
+                                    label: "Open .rbxl / .rbxlx";
+                                    enabled: !root.busy;
+                                    clicked => { root.open-place-file(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Status Grid (2 rows x 2 cols)
+                    HorizontalLayout {
+                        spacing: 14px;
+                        StatTile {
+                            horizontal-stretch: 1;
+                            label: "INSTALLED STUDIO BUILD";
+                            value: root.installed-version;
+                            subvalue: root.installed-guid;
+                            dot-color: root.studio-installed ? Theme.success : Theme.warning;
+                        }
+                        StatTile {
+                            horizontal-stretch: 1;
+                            label: "LIVE ROBLOX CDN";
+                            value: root.live-cdn-version;
+                            subvalue: root.live-cdn-guid;
+                            dot-color: Theme.accent;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        StatTile {
+                            horizontal-stretch: 1;
+                            label: "ACTIVE GPU & RENDERER";
+                            value: root.gpu-summary;
+                            subvalue: root.gpu-sub;
+                            dot-color: Theme.accent-hover;
+                        }
+                        StatTile {
+                            horizontal-stretch: 1;
+                            label: "WINE & DESKTOP OAUTH";
+                            value: root.wine-summary;
+                            subvalue: "Desktop/OAuth: " + root.desktop-status;
+                            dot-color: root.desktop-registered ? Theme.success : Theme.warning;
+                        }
+                    }
+
+                    // Quick actions bar
+                    SectionCard {
+                        title: "Quick Actions";
+                        subtitle: "Refresh CDN metadata, check for Linblox Studio updates, or register browser OAuth callbacks.";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+
+                            SecondaryButton {
+                                label: "Refresh Live CDN";
+                                enabled: !root.busy;
+                                clicked => { root.refresh-cdn(); }
+                            }
+                            SecondaryButton {
+                                label: "Check App Updates";
+                                enabled: !root.busy;
+                                clicked => { root.check-updates(); }
+                            }
+                            if !root.desktop-registered : SecondaryButton {
+                                label: "Register Desktop & OAuth";
+                                enabled: !root.busy;
+                                clicked => { root.register-desktop(); }
+                            }
+                        }
+                    }
+                }
+
+                // ---------------- TAB 1: AI STUDIO ----------------
+                if root.active-tab == 1 : VerticalLayout {
+                    padding: 24px;
+                    spacing: 18px;
+
+                    SectionCard {
+                        title: "AI Engine Configuration";
+                        subtitle: "Choose a local LLM (Ollama), cloud API (Gemini / OpenAI-compatible), or the instant built-in procedural architect.";
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Provider"; font-size: 12px; color: Theme.text-secondary; }
+                                ComboBox {
+                                    model: root.ai-providers;
+                                    current-index <=> root.ai-provider-index;
+                                    selected => { root.ai-provider-changed(root.ai-provider-index); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Model"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.ai-model;
+                                    placeholder-text: "llama3:latest / gemini-2.5-flash";
+                                    edited => { root.ai-settings-changed(); }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "API Key (Gemini / OpenAI)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.ai-api-key;
+                                    input-type: password;
+                                    placeholder-text: "Leave blank for Template or local Ollama";
+                                    edited => { root.ai-settings-changed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Base URL (Ollama / Custom OpenAI)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.ai-base-url;
+                                    placeholder-text: "http://127.0.0.1:11434";
+                                    edited => { root.ai-settings-changed(); }
+                                }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Prompt to Playable Roblox Project";
+                        subtitle: "Generates a complete .rbxlx place and editable Linux Luau workspace (src/server, src/client, src/shared).";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            ChipButton {
+                                label: "Neon Cyber Obby";
+                                clicked => { root.ai-prompt = "Neon cyber obby with spinning lasers, glowing checkpoints, and a coin leaderboard"; }
+                            }
+                            ChipButton {
+                                label: "Sci-Fi Tycoon";
+                                clicked => { root.ai-prompt = "Sci-fi factory tycoon with droppers, conveyor belts, cash collector pads, and base upgrades"; }
+                            }
+                            ChipButton {
+                                label: "Survival Arena";
+                                clicked => { root.ai-prompt = "Lava survival arena with falling platforms, round timer, and winner leaderboard"; }
+                            }
+                            ChipButton {
+                                label: "Speed Simulator";
+                                clicked => { root.ai-prompt = "Speed simulator with speed orbs, rebirth pads, jump boosts, and glowing racetrack"; }
+                            }
+                        }
+
+                        TextEdit {
+                            height: 110px;
+                            text <=> root.ai-prompt;
+                            placeholder-text: "Describe the Roblox game you want to build...";
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+
+                            PrimaryButton {
+                                label: "✦  Generate & Open in Studio";
+                                min-width: 210px;
+                                enabled: !root.busy;
+                                clicked => { root.generate-game(true); }
+                            }
+                            SecondaryButton {
+                                label: "Generate Project Only";
+                                enabled: !root.busy;
+                                clicked => { root.generate-game(false); }
+                            }
+                            SecondaryButton {
+                                label: "Open Projects Folder";
+                                clicked => { root.open-projects-folder(); }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "3D Procedural Prefabs & Local Projects";
+                        subtitle: "Spawn ready-to-play 3D prefabs or open/rebuild existing projects in ~/Documents/LinbloxProjects.";
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            ChipButton { label: "+ Vehicle Buggy"; enabled: !root.busy; clicked => { root.spawn-prefab-project("vehicle"); } }
+                            ChipButton { label: "+ Sci-Fi Door"; enabled: !root.busy; clicked => { root.spawn-prefab-project("door"); } }
+                            ChipButton { label: "+ Hotbar Inventory"; enabled: !root.busy; clicked => { root.spawn-prefab-project("inventory"); } }
+                            ChipButton { label: "+ Full Showcase"; enabled: !root.busy; clicked => { root.spawn-prefab-project("showcase"); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            SecondaryButton {
+                                label: "Refresh";
+                                height: 30px;
+                                min-width: 78px;
+                                clicked => { root.refresh-projects(); }
+                            }
+                        }
+
+                        if root.local-projects.length == 0 : Text {
+                            text: "No projects found in ~/Documents/LinbloxProjects yet. Generate one above!";
+                            font-size: 12.5px;
+                            color: Theme.text-muted;
+                        }
+
+                        for proj in root.local-projects : Rectangle {
+                            background: Theme.surface-alt;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            border-radius: Theme.radius-md;
+
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 10px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: proj.name;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                    }
+                                    Text {
+                                        text: proj.path;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                SecondaryButton {
+                                    label: "Rebuild .rbxlx";
+                                    height: 30px;
+                                    enabled: !root.busy;
+                                    clicked => { root.rebuild-project(proj.path); }
+                                }
+                                PrimaryButton {
+                                    label: "Open";
+                                    height: 30px;
+                                    min-width: 74px;
+                                    enabled: !root.busy;
+                                    clicked => { root.open-project-in-studio(proj.rbxlx-path); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---------------- TAB 2: SETTINGS & WINE ----------------
+                if root.active-tab == 2 : VerticalLayout {
+                    padding: 24px;
+                    spacing: 18px;
+
+                    SectionCard {
+                        title: "Graphics, DXVK & GPU Offload";
+                        subtitle: "Configure rendering backend, Vulkan DXVK version, and hybrid GPU offload.";
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 4px;
+                                Text { text: "Graphics Renderer"; font-size: 12px; color: Theme.text-secondary; }
+                                ComboBox {
+                                    model: root.renderer-options;
+                                    current-index <=> root.renderer-index;
+                                    selected => { root.settings-changed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "DXVK Version"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.dxvk-version;
+                                    placeholder-text: "3.2";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "GPU Selection"; font-size: 12px; color: Theme.text-secondary; }
+                            ComboBox {
+                                model: root.gpu-options;
+                                current-index <=> root.gpu-index;
+                                selected => { root.settings-changed(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 16px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: "Unlock 240 FPS"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Sets DFIntTaskSchedulerTargetFps = 240"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    checked <=> root.unlock-fps;
+                                    toggled => { root.settings-changed(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: "Wine Virtual Desktop"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: "Runs Studio inside a fixed-resolution virtual window"; font-size: 11.5px; color: Theme.text-muted; }
+                                }
+                                ToggleSwitch {
+                                    checked <=> root.virtual-desktop;
+                                    toggled => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Virtual Desktop Resolution"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.virtual-desktop-res;
+                                    placeholder-text: "1920x1080";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "DPI Scale (optional, e.g. 96, 120, 144)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.dpi-scale;
+                                    placeholder-text: "Default";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Wine Runtime & Roblox Channel";
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Wine Source"; font-size: 12px; color: Theme.text-secondary; }
+                                ComboBox {
+                                    model: root.wine-source-options;
+                                    current-index <=> root.wine-source-index;
+                                    selected => { root.settings-changed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Custom Wine Root (when Custom is selected)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.custom-wine-root;
+                                    placeholder-text: "/opt/wine-custom";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Roblox Channel (blank = LIVE)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.studio-channel;
+                                    placeholder-text: "LIVE";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text { text: "Forced Studio Version GUID (optional)"; font-size: 12px; color: Theme.text-secondary; }
+                                LineEdit {
+                                    text <=> root.forced-version;
+                                    placeholder-text: "version-xxxxxxxxxxxxxxxx";
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: "Verbose Wine Debug Logs"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                Text { text: "Enables WINEDEBUG output in studio-latest.log"; font-size: 11.5px; color: Theme.text-muted; }
+                            }
+                            ToggleSwitch {
+                                checked <=> root.debug-logs;
+                                toggled => { root.settings-changed(); }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Wine Prefix & Desktop Utilities";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            SecondaryButton { label: "Register Desktop & OAuth"; enabled: !root.busy; clicked => { root.register-desktop(); } }
+                            SecondaryButton { label: "Install WebView2"; enabled: !root.busy; clicked => { root.install-webview2(); } }
+                            SecondaryButton { label: "Open winecfg"; clicked => { root.open-winecfg(); } }
+                            SecondaryButton { label: "Open regedit"; clicked => { root.open-regedit(); } }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            SecondaryButton { label: "Open Data Folder"; clicked => { root.open-data-folder(); } }
+                            DangerButton { label: "Kill Wineserver"; clicked => { root.kill-wineserver(); } }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Application Updates";
+                        subtitle: "Automatically check GitHub Releases for newer Linblox Studio versions.";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: "Check for updates on startup"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                Text { text: "Current: v" + root.app-version + "  •  Status: " + root.update-status; font-size: 11.5px; color: Theme.text-muted; }
+                            }
+                            ToggleSwitch {
+                                checked <=> root.auto-check-updates;
+                                toggled => { root.settings-changed(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            SecondaryButton {
+                                label: "Check for Updates";
+                                enabled: !root.busy;
+                                clicked => { root.check-updates(); }
+                            }
+                            if root.update-available : PrimaryButton {
+                                label: "Install Update (" + root.update-latest-tag + ")";
+                                enabled: !root.busy;
+                                clicked => { root.install-update(); }
+                            }
+                        }
+                    }
+                }
+
+                // ---------------- TAB 3: FFLAGS & LOGS ----------------
+                if root.active-tab == 3 : VerticalLayout {
+                    padding: 24px;
+                    spacing: 18px;
+
+                    SectionCard {
+                        title: "Custom Roblox Studio FFlags (JSON)";
+                        subtitle: "Overrides written to ClientAppSettings.json (highest priority over renderer defaults).";
+
+                        TextEdit {
+                            height: 170px;
+                            text <=> root.fflags-json;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            PrimaryButton {
+                                label: "Save FFlags";
+                                enabled: !root.busy;
+                                clicked => { root.save-fflags(); }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Activity & Studio Logs";
+                        subtitle: "Live launcher events and Wine/Studio output from studio-latest.log.";
+
+                        TextEdit {
+                            height: 240px;
+                            read-only: true;
+                            text: root.logs-text;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            SecondaryButton {
+                                label: "Load studio-latest.log";
+                                clicked => { root.load-studio-log(); }
+                            }
+                            SecondaryButton {
+                                label: "Clear Logs";
+                                clicked => { root.clear-logs(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================== FOOTER PROGRESS BAR ====================
+            Rectangle {
+                height: 46px;
+                background: Theme.sidebar-bg;
+
+                VerticalLayout {
+                    Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 14px;
+                        vertical-stretch: 1;
+
+                        Text {
+                            text: root.progress-stage;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: root.busy ? Theme.accent-hover : Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: root.progress-detail;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        // Progress track
+                        Rectangle {
+                            width: 180px;
+                            height: 7px;
+                            border-radius: 4px;
+                            background: Theme.surface-alt;
+                            y: (parent.height - self.height) / 2;
+
+                            Rectangle {
+                                width: parent.width * max(0.0, min(1.0, root.progress-value));
+                                height: parent.height;
+                                border-radius: 4px;
+                                background: Theme.accent;
+
+                                animate width { duration: 150ms; easing: ease-out; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,18 +1,25 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00A2FF"/>
-      <stop offset="100%" stop-color="#0044BB"/>
+    <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#172554"/>
     </linearGradient>
-    <linearGradient id="spark" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFE066"/>
-      <stop offset="100%" stop-color="#FF9F1C"/>
+    <linearGradient id="l2a" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="l2b" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
     </linearGradient>
   </defs>
-  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#bg)"/>
-  <g transform="translate(122,132) rotate(14) translate(-68,-68)">
-    <path d="M0,0 L136,0 L136,136 L0,136 Z M48,48 L48,88 L88,88 L88,48 Z" fill="#FFFFFF" fill-rule="evenodd"/>
-  </g>
-  <path d="M196,36 L204,58 L226,66 L204,74 L196,96 L188,74 L166,66 L188,58 Z" fill="url(#spark)"/>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bg2)"/>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="none" stroke="#60A5FA" stroke-opacity="0.25" stroke-width="3"/>
+  <!-- Back offset L layer -->
+  <path d="M90,62 H130 V142 H194 V182 H90 Z" rx="14" fill="url(#l2b)" opacity="0.45" transform="translate(12,12)"/>
+  <!-- Front crisp L monogram -->
+  <path d="M74,56 C74,50 79,46 85,46 H117 C123,46 128,50 128,56 V142 H182 C188,142 192,147 192,153 V185 C192,191 188,196 182,196 H85 C79,196 74,191 74,185 Z" fill="url(#l2a)"/>
+  <!-- Accent cube dot -->
+  <rect x="150" y="64" width="38" height="38" rx="10" fill="#F8FAFC"/>
+  <rect x="160" y="74" width="18" height="18" rx="4" fill="#0EA5E9"/>
 </svg>

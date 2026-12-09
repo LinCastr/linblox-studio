@@ -1,0 +1,984 @@
+use crate::ai::generate_blueprint_from_prompt;
+use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client};
+use crate::bridge::{run_bridge_server, BridgeState};
+use crate::cdn::{fetch_latest_version, write_fflags, ProgressCallback, ProgressEvent};
+use crate::config::{AiProvider, AppConfig, InstallState, Renderer, WineSource};
+use crate::desktop::{install_desktop_integration, is_desktop_registered};
+use crate::gpu::{detect_gpus, select_gpu, GpuCard};
+use crate::paths::{self_executable_path, AppPaths};
+use crate::plugin::install_studio_ai_plugin;
+use crate::prefabs::{build_prefab_blueprint, PrefabKind};
+use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
+use crate::updater::{self, UpdateInfo};
+use crate::wine::{
+    install_bundled_webview2, kill_wineserver, resolve_local_wine_bins, resolve_wine_bins,
+    spawn_wine_utility,
+};
+use anyhow::Result;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use tokio::runtime::Runtime;
+
+slint::include_modules!();
+
+struct SharedGuiState {
+    config: Mutex<AppConfig>,
+    pending_update: Mutex<Option<UpdateInfo>>,
+    gpus: Vec<GpuCard>,
+    paths: AppPaths,
+    bridge: BridgeState,
+}
+
+pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
+    let initial_cfg = AppConfig::load(&paths).unwrap_or_default();
+    let gpus = detect_gpus();
+    let bridge_port = initial_cfg.ai.bridge_port;
+    let bridge_state = BridgeState::new(initial_cfg.ai.clone(), None);
+
+    let shared = Arc::new(SharedGuiState {
+        config: Mutex::new(initial_cfg.clone()),
+        pending_update: Mutex::new(None),
+        gpus,
+        paths: paths.clone(),
+        bridge: bridge_state.clone(),
+    });
+
+    let ui = AppWindow::new().map_err(|e| anyhow::anyhow!("Failed to create Slint window: {e}"))?;
+
+    populate_initial_ui(&ui, &shared);
+
+    // Start local HTTP AI Bridge and report startup status visibly instead of ignoring errors.
+    {
+        let bs = bridge_state.clone();
+        let ui_weak = ui.as_weak();
+        ui.set_bridge_label(format!("127.0.0.1:{bridge_port}").into());
+        rt.spawn(async move {
+            if let Err(e) = run_bridge_server(bridge_port, bs).await {
+                let msg = format!("AI Bridge failed on port {bridge_port}: {e:#}");
+                update_ui(&ui_weak, move |w| {
+                    w.set_bridge_online(false);
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, true);
+                });
+            }
+        });
+    }
+
+    if initial_cfg.ai.auto_install_plugin {
+        if let Err(e) = install_studio_ai_plugin(&paths, bridge_port) {
+            append_log(&ui, &format!("Warning: failed to install Studio AI plugin: {e:#}"));
+        }
+    }
+
+    // Wire all UI callbacks
+    wire_dashboard_callbacks(&ui, &rt, &shared);
+    wire_ai_callbacks(&ui, &rt, &shared);
+    wire_settings_callbacks(&ui, &rt, &shared);
+    wire_updater_callbacks(&ui, &rt, &shared);
+    wire_fflags_and_log_callbacks(&ui, &shared);
+
+    // Background startup tasks: CDN version check + optional GitHub self-update check
+    trigger_cdn_check(ui.as_weak(), &rt, &shared);
+    if initial_cfg.auto_check_updates {
+        trigger_update_check(ui.as_weak(), &rt, &shared, true);
+    }
+
+    ui.run().map_err(|e| anyhow::anyhow!("Slint event loop error: {e}"))?;
+    Ok(())
+}
+
+fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
+    let cfg = shared.config.lock().unwrap().clone();
+    ui.set_app_version(updater::CURRENT_VERSION.into());
+    ui.set_auto_check_updates(cfg.auto_check_updates);
+
+    // Installed build status
+    refresh_install_status(ui, &shared.paths);
+
+    // GPU options & summary
+    let mut gpu_labels: Vec<SharedString> = vec!["Auto (Best Discrete GPU)".into()];
+    let mut selected_gpu_idx: i32 = 0;
+    for (idx, card) in shared.gpus.iter().enumerate() {
+        gpu_labels.push(format!("[{}] {}", card.pci_slot, card.display_label()).into());
+        if cfg.gpu_mode == card.pci_slot {
+            selected_gpu_idx = (idx + 1) as i32;
+        }
+    }
+    ui.set_gpu_options(ModelRc::from(Rc::new(VecModel::from(gpu_labels))));
+    ui.set_gpu_index(selected_gpu_idx);
+    refresh_gpu_summary(ui, &cfg, &shared.gpus);
+
+    // Wine & Desktop status
+    refresh_wine_and_desktop_status(ui, &shared.paths, &cfg);
+
+    // AI settings
+    let ai_idx = AiProvider::ALL
+        .iter()
+        .position(|p| *p == cfg.ai.provider)
+        .unwrap_or(0) as i32;
+    ui.set_ai_provider_index(ai_idx);
+    ui.set_ai_model(cfg.ai.model.clone().into());
+    ui.set_ai_api_key(cfg.ai.api_key.clone().into());
+    ui.set_ai_base_url(cfg.ai.base_url.clone().into());
+
+    // Graphics & Wine settings
+    let ren_idx = Renderer::ALL
+        .iter()
+        .position(|r| *r == cfg.renderer)
+        .unwrap_or(0) as i32;
+    ui.set_renderer_index(ren_idx);
+    ui.set_dxvk_version(cfg.dxvk_version.clone().into());
+
+    let wine_idx = WineSource::ALL
+        .iter()
+        .position(|w| *w == cfg.wine_source)
+        .unwrap_or(0) as i32;
+    ui.set_wine_source_index(wine_idx);
+    ui.set_custom_wine_root(cfg.custom_wine_root.clone().into());
+    ui.set_studio_channel(cfg.channel.clone().into());
+    ui.set_forced_version(cfg.forced_version.clone().into());
+    ui.set_virtual_desktop(cfg.virtual_desktop);
+    ui.set_virtual_desktop_res(cfg.virtual_desktop_res.clone().into());
+    ui.set_dpi_scale(
+        cfg.dpi_scale
+            .map(|d| d.to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_unlock_fps(cfg.unlock_fps);
+    ui.set_debug_logs(cfg.debug_logs);
+
+    // FFlags JSON
+    let fflags_pretty = serde_json::to_string_pretty(&cfg.fflags).unwrap_or_else(|_| "{}".into());
+    ui.set_fflags_json(fflags_pretty.into());
+
+    // Local projects list
+    refresh_local_projects(ui, &shared.paths.projects_dir);
+
+    append_log(
+        ui,
+        &format!(
+            "Linblox Studio v{} ready. AI Bridge listening on 127.0.0.1:{}.",
+            updater::CURRENT_VERSION,
+            cfg.ai.bridge_port
+        ),
+    );
+}
+
+fn wire_dashboard_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    // Launch Studio
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_launch_studio(move || {
+            run_studio_task(ui_weak.clone(), &rt, &shared, true, Vec::new());
+        });
+    }
+
+    // Install / Update Studio
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_install_studio(move || {
+            run_studio_task(ui_weak.clone(), &rt, &shared, false, Vec::new());
+        });
+    }
+
+    // Open .rbxl / .rbxlx via XDG portal dialog
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_open_place_file(move || {
+            let ui_weak = ui_weak.clone();
+            let rt_inner = rt.clone();
+            let shared = shared.clone();
+            rt.spawn(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .set_title("Open Roblox Place File")
+                    .add_filter("Roblox Places", &["rbxl", "rbxlx"])
+                    .pick_file()
+                    .await;
+                if let Some(handle) = picked {
+                    let path_str = handle.path().to_string_lossy().to_string();
+                    run_studio_task(ui_weak, &rt_inner, &shared, true, vec![path_str]);
+                }
+            });
+        });
+    }
+
+    // Refresh Live CDN
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_refresh_cdn(move || {
+            trigger_cdn_check(ui_weak.clone(), &rt, &shared);
+        });
+    }
+}
+
+fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    // Provider changed -> update default model if unchanged or empty
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_ai_provider_changed(move |idx| {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let provider = AiProvider::ALL
+                .get(idx.max(0) as usize)
+                .copied()
+                .unwrap_or(AiProvider::Template);
+            w.set_ai_model(provider.default_model().into());
+            save_ai_settings_from_ui(&w, &shared);
+        });
+    }
+
+    // AI field edited
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_ai_settings_changed(move || {
+            if let Some(w) = ui_weak.upgrade() {
+                save_ai_settings_from_ui(&w, &shared);
+            }
+        });
+    }
+
+    // Generate game
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_generate_game(move |launch_after| {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let prompt = w.get_ai_prompt().to_string();
+            if prompt.trim().len() < 3 {
+                show_toast(&w, "Enter a short description of the game you want to generate.", true);
+                return;
+            }
+            save_ai_settings_from_ui(&w, &shared);
+            w.set_busy(true);
+            w.set_progress_stage("AI Studio".into());
+            w.set_progress_detail("Generating Roblox blueprint & Luau scripts...".into());
+            w.set_progress_value(0.25);
+
+            let ai_cfg = shared.config.lock().unwrap().ai.clone();
+            let projects_dir = shared.paths.projects_dir.clone();
+            let bridge = shared.bridge.clone();
+            let ui_weak = ui_weak.clone();
+            let rt_inner = rt.clone();
+            let shared_clone = shared.clone();
+
+            rt.spawn(async move {
+                match generate_blueprint_from_prompt(&ai_cfg, &prompt, false).await {
+                    Ok(mut bp) => match write_project_to_disk(&projects_dir, &mut bp) {
+                        Ok(saved) => {
+                            *bridge.active_project_dir.write().unwrap() =
+                                Some(saved.project_dir.clone());
+                            *bridge.latest_blueprint.write().unwrap() = Some(bp.clone());
+                            let game_name = bp.name.clone();
+                            let rbxlx_str = saved.rbxlx_path.to_string_lossy().to_string();
+                            let projects_dir_ui = projects_dir.clone();
+
+                            update_ui(&ui_weak, move |w| {
+                                w.set_busy(false);
+                                w.set_progress_stage("Ready".into());
+                                w.set_progress_detail(format!("Generated '{game_name}'.").into());
+                                w.set_progress_value(1.0);
+                                refresh_local_projects(&w, &projects_dir_ui);
+                                append_log(
+                                    &w,
+                                    &format!("Generated project '{game_name}' -> {rbxlx_str}"),
+                                );
+                                show_toast(&w, &format!("Generated '{game_name}'!"), false);
+                            });
+
+                            if launch_after {
+                                run_studio_task(
+                                    ui_weak,
+                                    &rt_inner,
+                                    &shared_clone,
+                                    true,
+                                    vec![saved.rbxlx_path.to_string_lossy().to_string()],
+                                );
+                            }
+                        }
+                        Err(e) => finish_task_error(&ui_weak, "Project save failed", &format!("{e:#}")),
+                    },
+                    Err(e) => finish_task_error(&ui_weak, "AI generation failed", &format!("{e:#}")),
+                }
+            });
+        });
+    }
+
+    // Quick prefab project
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_spawn_prefab_project(move |slug| {
+            let slug_s = slug.to_string();
+            let projects_dir = shared.paths.projects_dir.clone();
+            let ui_weak = ui_weak.clone();
+            let rt_inner = rt.clone();
+            let shared_clone = shared.clone();
+
+            rt.spawn(async move {
+                match PrefabKind::from_slug(&slug_s) {
+                    Ok(kind) => {
+                        let mut bp = build_prefab_blueprint(kind, [0.0, 0.0, -16.0], true);
+                        match write_project_to_disk(&projects_dir, &mut bp) {
+                            Ok(saved) => {
+                                let rbxlx_str = saved.rbxlx_path.to_string_lossy().to_string();
+                                let proj_dir_ui = projects_dir.clone();
+                                let name = bp.name.clone();
+                                update_ui(&ui_weak, move |w| {
+                                    refresh_local_projects(&w, &proj_dir_ui);
+                                    append_log(&w, &format!("Created prefab project '{name}' -> {rbxlx_str}"));
+                                    show_toast(&w, &format!("Created prefab '{name}', launching Studio..."), false);
+                                });
+                                run_studio_task(
+                                    ui_weak,
+                                    &rt_inner,
+                                    &shared_clone,
+                                    true,
+                                    vec![saved.rbxlx_path.to_string_lossy().to_string()],
+                                );
+                            }
+                            Err(e) => finish_task_error(&ui_weak, "Prefab failed", &format!("{e:#}")),
+                        }
+                    }
+                    Err(e) => finish_task_error(&ui_weak, "Unknown prefab", &format!("{e:#}")),
+                }
+            });
+        });
+    }
+
+    // Open Projects Folder
+    {
+        let projects_dir = shared.paths.projects_dir.clone();
+        ui.on_open_projects_folder(move || {
+            let _ = Command::new("xdg-open").arg(&projects_dir).spawn();
+        });
+    }
+
+    // Refresh local projects
+    {
+        let ui_weak = ui.as_weak();
+        let projects_dir = shared.paths.projects_dir.clone();
+        ui.on_refresh_projects(move || {
+            if let Some(w) = ui_weak.upgrade() {
+                refresh_local_projects(&w, &projects_dir);
+            }
+        });
+    }
+
+    // Open local project in Studio
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_open_project_in_studio(move |rbxlx_path| {
+            let path_s = rbxlx_path.to_string();
+            if let Some(parent) = Path::new(&path_s).parent() {
+                *shared.bridge.active_project_dir.write().unwrap() = Some(parent.to_path_buf());
+            }
+            run_studio_task(ui_weak.clone(), &rt, &shared, true, vec![path_s]);
+        });
+    }
+
+    // Rebuild .rbxlx from Linux Luau files
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_rebuild_project(move |proj_path| {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let dir = PathBuf::from(proj_path.to_string());
+            match rebuild_project_from_disk(&dir) {
+                Ok((bp, out)) => {
+                    *shared.bridge.active_project_dir.write().unwrap() = Some(dir);
+                    *shared.bridge.latest_blueprint.write().unwrap() = Some(bp.clone());
+                    let msg = format!("Rebuilt '{}' -> {}", bp.name, out.display());
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, false);
+                }
+                Err(e) => {
+                    let msg = format!("Rebuild failed: {e:#}");
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, true);
+                }
+            }
+        });
+    }
+}
+
+fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    // Save settings whenever changed
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_settings_changed(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let mut cfg = shared.config.lock().unwrap();
+            cfg.renderer = Renderer::ALL
+                .get(w.get_renderer_index().max(0) as usize)
+                .copied()
+                .unwrap_or(Renderer::Dxvk);
+            cfg.dxvk_version = w.get_dxvk_version().to_string().trim().to_string();
+            let g_idx = w.get_gpu_index();
+            cfg.gpu_mode = if g_idx <= 0 {
+                "auto".to_string()
+            } else {
+                shared
+                    .gpus
+                    .get((g_idx - 1) as usize)
+                    .map(|g| g.pci_slot.clone())
+                    .unwrap_or_else(|| "auto".to_string())
+            };
+            cfg.wine_source = WineSource::ALL
+                .get(w.get_wine_source_index().max(0) as usize)
+                .copied()
+                .unwrap_or(WineSource::System);
+            cfg.custom_wine_root = w.get_custom_wine_root().to_string().trim().to_string();
+            cfg.channel = w.get_studio_channel().to_string().trim().to_string();
+            cfg.forced_version = w.get_forced_version().to_string().trim().to_string();
+            cfg.virtual_desktop = w.get_virtual_desktop();
+            cfg.virtual_desktop_res = w.get_virtual_desktop_res().to_string().trim().to_string();
+            cfg.dpi_scale = w.get_dpi_scale().to_string().trim().parse::<u32>().ok();
+            cfg.unlock_fps = w.get_unlock_fps();
+            cfg.debug_logs = w.get_debug_logs();
+            cfg.auto_check_updates = w.get_auto_check_updates();
+
+            if let Err(e) = cfg.save(&shared.paths) {
+                show_toast(&w, &format!("Failed to save config: {e:#}"), true);
+            }
+            refresh_gpu_summary(&w, &cfg, &shared.gpus);
+            refresh_wine_and_desktop_status(&w, &shared.paths, &cfg);
+        });
+    }
+
+    // Register Desktop & OAuth
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_register_desktop(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            match self_executable_path().and_then(|exe| install_desktop_integration(&exe)) {
+                Ok(path) => {
+                    let cfg = shared.config.lock().unwrap().clone();
+                    refresh_wine_and_desktop_status(&w, &shared.paths, &cfg);
+                    let msg = format!("Desktop & OAuth handler registered at {}", path.display());
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, false);
+                }
+                Err(e) => show_toast(&w, &format!("Desktop registration failed: {e:#}"), true),
+            }
+        });
+    }
+
+    // Install WebView2
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_install_webview2(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            w.set_busy(true);
+            w.set_progress_stage("WebView2".into());
+            w.set_progress_detail("Installing bundled WebView2 runtime into Wine prefix...".into());
+            w.set_progress_value(0.2);
+
+            let cfg = shared.config.lock().unwrap().clone();
+            let paths = shared.paths.clone();
+            let ui_weak = ui_weak.clone();
+
+            rt.spawn(async move {
+                let cb = make_progress_cb(ui_weak.clone());
+                let res = async {
+                    let state = InstallState::load(&paths);
+                    let guid = state.installed_guid.ok_or_else(|| {
+                        anyhow::anyhow!("Install Roblox Studio first before installing WebView2.")
+                    })?;
+                    let client = build_http_client()?;
+                    let (bins, _) = resolve_wine_bins(&client, &paths, &cfg, Some(cb)).await?;
+                    install_bundled_webview2(&bins, &paths, &cfg, &guid).await
+                }
+                .await;
+
+                match res {
+                    Ok(()) => update_ui(&ui_weak, |w| {
+                        w.set_busy(false);
+                        w.set_progress_stage("Ready".into());
+                        w.set_progress_detail("WebView2 installation completed.".into());
+                        w.set_progress_value(1.0);
+                        append_log(&w, "Installed WebView2 runtime into Studio Wine prefix.");
+                        show_toast(&w, "WebView2 installed successfully!", false);
+                    }),
+                    Err(e) => finish_task_error(&ui_weak, "WebView2 failed", &format!("{e:#}")),
+                }
+            });
+        });
+    }
+
+    // winecfg
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_open_winecfg(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let cfg = shared.config.lock().unwrap().clone();
+            match resolve_local_wine_bins(&shared.paths, &cfg)
+                .and_then(|bins| spawn_wine_utility(&bins, &shared.paths, &cfg, "winecfg"))
+            {
+                Ok(()) => append_log(&w, "Launched winecfg in Studio prefix."),
+                Err(e) => show_toast(&w, &format!("winecfg failed: {e:#}"), true),
+            }
+        });
+    }
+
+    // regedit
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_open_regedit(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let cfg = shared.config.lock().unwrap().clone();
+            match resolve_local_wine_bins(&shared.paths, &cfg)
+                .and_then(|bins| spawn_wine_utility(&bins, &shared.paths, &cfg, "regedit"))
+            {
+                Ok(()) => append_log(&w, "Launched regedit in Studio prefix."),
+                Err(e) => show_toast(&w, &format!("regedit failed: {e:#}"), true),
+            }
+        });
+    }
+
+    // Open data folder
+    {
+        let data_dir = shared.paths.data_dir.clone();
+        ui.on_open_data_folder(move || {
+            let _ = Command::new("xdg-open").arg(&data_dir).spawn();
+        });
+    }
+
+    // Kill wineserver
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_kill_wineserver(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let cfg = shared.config.lock().unwrap().clone();
+            match resolve_local_wine_bins(&shared.paths, &cfg)
+                .and_then(|bins| kill_wineserver(&bins, &shared.paths, &cfg))
+            {
+                Ok(()) => {
+                    append_log(&w, "Terminated Studio Wine prefix processes.");
+                    show_toast(&w, "Studio wineserver terminated.", false);
+                }
+                Err(e) => show_toast(&w, &format!("Kill wineserver failed: {e:#}"), true),
+            }
+        });
+    }
+}
+
+fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_check_updates(move || {
+            trigger_update_check(ui_weak.clone(), &rt, &shared, false);
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_install_update(move || {
+            let info_opt = shared.pending_update.lock().unwrap().clone();
+            let Some(info) = info_opt else {
+                trigger_update_check(ui_weak.clone(), &rt, &shared, false);
+                return;
+            };
+
+            if let Some(w) = ui_weak.upgrade() {
+                w.set_busy(true);
+                w.set_progress_stage("Updating App".into());
+                w.set_progress_detail(format!("Downloading {}...", info.tag_name).into());
+                w.set_progress_value(0.05);
+            }
+
+            let ui_weak = ui_weak.clone();
+            rt.spawn(async move {
+                let cb = make_progress_cb(ui_weak.clone());
+                match updater::perform_self_update(&info, Some(cb)).await {
+                    Ok(updated_path) => {
+                        let tag = info.tag_name.clone();
+                        let path_s = updated_path.display().to_string();
+                        update_ui(&ui_weak, move |w| {
+                            w.set_busy(false);
+                            w.set_update_available(false);
+                            w.set_update_status(format!("Updated to {tag} — restart app").into());
+                            w.set_progress_stage("Updated".into());
+                            w.set_progress_detail(format!("Installed {tag} to {path_s}. Restart Linblox Studio.").into());
+                            w.set_progress_value(1.0);
+                            append_log(&w, &format!("Self-updated {path_s} to {tag}. Restart to apply."));
+                            show_toast(&w, &format!("Updated to {tag}! Restart Linblox Studio to apply."), false);
+                        });
+                    }
+                    Err(e) => finish_task_error(&ui_weak, "App update failed", &format!("{e:#}")),
+                }
+            });
+        });
+    }
+}
+
+fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_save_fflags(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let raw = w.get_fflags_json().to_string();
+            match serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&raw) {
+                Ok(map) => {
+                    let mut cfg = shared.config.lock().unwrap();
+                    cfg.fflags = map;
+                    if let Err(e) = cfg.save(&shared.paths) {
+                        show_toast(&w, &format!("Failed to save config: {e:#}"), true);
+                        return;
+                    }
+                    let state = InstallState::load(&shared.paths);
+                    if let Some(guid) = state.installed_guid {
+                        let vdir = shared.paths.version_dir(&guid);
+                        if vdir.exists() {
+                            if let Err(e) = write_fflags(&vdir, Some(&shared.paths.appdata_dir), &cfg) {
+                                show_toast(&w, &format!("Saved config, but failed to write ClientAppSettings.json: {e:#}"), true);
+                                return;
+                            }
+                        }
+                    }
+                    append_log(&w, "Saved custom FFlags and updated ClientAppSettings.json.");
+                    show_toast(&w, "FFlags saved!", false);
+                }
+                Err(e) => {
+                    show_toast(&w, &format!("Invalid JSON in FFlags: {e}"), true);
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let log_file = shared.paths.logs_dir.join("studio-latest.log");
+        ui.on_load_studio_log(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            match fs::read_to_string(&log_file) {
+                Ok(contents) => {
+                    let tail: String = if contents.len() > 24_000 {
+                        contents[contents.len() - 24_000..].to_string()
+                    } else {
+                        contents
+                    };
+                    w.set_logs_text(tail.into());
+                    show_toast(&w, "Loaded studio-latest.log.", false);
+                }
+                Err(e) => show_toast(&w, &format!("Could not read studio-latest.log: {e}"), true),
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_clear_logs(move || {
+            if let Some(w) = ui_weak.upgrade() {
+                w.set_logs_text("".into());
+            }
+        });
+    }
+}
+
+fn run_studio_task(
+    ui_weak: Weak<AppWindow>,
+    rt: &Arc<Runtime>,
+    shared: &Arc<SharedGuiState>,
+    launch: bool,
+    args: Vec<String>,
+) {
+    update_ui(&ui_weak, move |w| {
+        w.set_busy(true);
+        w.set_progress_stage(if launch { "Launching Studio" } else { "Installing Studio" }.into());
+        w.set_progress_detail("Preparing Wine prefix, DXVK, and Roblox Studio...".into());
+        w.set_progress_value(0.05);
+    });
+
+    let cfg = shared.config.lock().unwrap().clone();
+    let paths = shared.paths.clone();
+
+    rt.spawn(async move {
+        let cb = make_progress_cb(ui_weak.clone());
+        let res = if launch {
+            bootstrap_and_launch(&paths, &cfg, &args, Some(cb))
+                .await
+                .map(|child| format!("Roblox Studio launched (PID {}).", child.id()))
+        } else {
+            bootstrap_studio(&paths, &cfg, false, Some(cb))
+                .await
+                .map(|out| format!("Roblox Studio {} ({}) installed and ready.", out.version, out.guid))
+        };
+
+        match res {
+            Ok(msg) => {
+                let paths_ui = paths.clone();
+                update_ui(&ui_weak, move |w| {
+                    w.set_busy(false);
+                    w.set_progress_stage("Ready".into());
+                    w.set_progress_detail(msg.clone().into());
+                    w.set_progress_value(1.0);
+                    refresh_install_status(&w, &paths_ui);
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, false);
+                });
+            }
+            Err(e) => finish_task_error(
+                &ui_weak,
+                if launch { "Launch failed" } else { "Install failed" },
+                &format!("{e:#}"),
+            ),
+        }
+    });
+}
+
+fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    let channel = shared.config.lock().unwrap().channel.clone();
+    update_ui(&ui_weak, |w| {
+        w.set_live_cdn_version("Checking CDN...".into());
+    });
+
+    rt.spawn(async move {
+        let res = async {
+            let client = build_http_client()?;
+            fetch_latest_version(&client, &channel).await
+        }
+        .await;
+
+        match res {
+            Ok(live) => {
+                let ver = live.version;
+                let guid = live.client_version_upload;
+                update_ui(&ui_weak, move |w| {
+                    w.set_live_cdn_version(ver.into());
+                    w.set_live_cdn_guid(guid.into());
+                });
+            }
+            Err(e) => {
+                let err = format!("CDN error: {e}");
+                update_ui(&ui_weak, move |w| {
+                    w.set_live_cdn_version("Offline / Error".into());
+                    w.set_live_cdn_guid(err.into());
+                });
+            }
+        }
+    });
+}
+
+fn trigger_update_check(
+    ui_weak: Weak<AppWindow>,
+    rt: &Arc<Runtime>,
+    shared: &Arc<SharedGuiState>,
+    silent: bool,
+) {
+    let shared = shared.clone();
+    update_ui(&ui_weak, |w| {
+        w.set_update_status("Checking GitHub Releases...".into());
+    });
+
+    rt.spawn(async move {
+        match updater::check_for_updates().await {
+            Ok(info) => {
+                let available = info.update_available;
+                let tag = info.tag_name.clone();
+                let current = info.current_version.clone();
+                if available {
+                    *shared.pending_update.lock().unwrap() = Some(info);
+                }
+                update_ui(&ui_weak, move |w| {
+                    w.set_update_available(available);
+                    w.set_update_latest_tag(tag.clone().into());
+                    if available {
+                        w.set_update_status(format!("New version available: {tag}").into());
+                        append_log(&w, &format!("Linblox Studio update available: v{current} -> {tag}"));
+                        if !silent {
+                            show_toast(&w, &format!("Update {tag} is available!"), false);
+                        }
+                    } else {
+                        w.set_update_status(format!("Up to date (v{current})").into());
+                        if !silent {
+                            show_toast(&w, &format!("Linblox Studio v{current} is up to date."), false);
+                        }
+                    }
+                });
+            }
+            Err(e) => {
+                let msg = format!("Update check failed: {e}");
+                update_ui(&ui_weak, move |w| {
+                    w.set_update_status("Check failed".into());
+                    append_log(&w, &msg);
+                    if !silent {
+                        show_toast(&w, &msg, true);
+                    }
+                });
+            }
+        }
+    });
+}
+
+fn save_ai_settings_from_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
+    let mut cfg = shared.config.lock().unwrap();
+    cfg.ai.provider = AiProvider::ALL
+        .get(ui.get_ai_provider_index().max(0) as usize)
+        .copied()
+        .unwrap_or(AiProvider::Template);
+    cfg.ai.model = ui.get_ai_model().to_string().trim().to_string();
+    cfg.ai.api_key = ui.get_ai_api_key().to_string().trim().to_string();
+    cfg.ai.base_url = ui.get_ai_base_url().to_string().trim().to_string();
+    *shared.bridge.ai_settings.write().unwrap() = cfg.ai.clone();
+    let _ = cfg.save(&shared.paths);
+}
+
+fn refresh_install_status(ui: &AppWindow, paths: &AppPaths) {
+    let state = InstallState::load(paths);
+    if let Some(guid) = state.installed_guid {
+        let exe_ok = paths.studio_exe(&guid).exists();
+        ui.set_studio_installed(exe_ok);
+        if exe_ok {
+            ui.set_installed_version(
+                state
+                    .installed_version
+                    .unwrap_or_else(|| "Installed".into())
+                    .into(),
+            );
+            ui.set_installed_guid(guid.into());
+            return;
+        }
+    }
+    ui.set_studio_installed(false);
+    ui.set_installed_version("Not installed".into());
+    ui.set_installed_guid("Click Launch or Install to deploy".into());
+}
+
+fn refresh_gpu_summary(ui: &AppWindow, cfg: &AppConfig, gpus: &[GpuCard]) {
+    if let Some(card) = select_gpu(gpus, &cfg.gpu_mode) {
+        ui.set_gpu_summary(card.display_label().into());
+        ui.set_gpu_sub(format!("Renderer: {}", cfg.renderer.label()).into());
+    } else {
+        ui.set_gpu_summary("Default System GPU".into());
+        ui.set_gpu_sub(format!("Renderer: {}", cfg.renderer.label()).into());
+    }
+}
+
+fn refresh_wine_and_desktop_status(ui: &AppWindow, paths: &AppPaths, cfg: &AppConfig) {
+    match resolve_local_wine_bins(paths, cfg) {
+        Ok(b) => ui.set_wine_summary(b.version_string().into()),
+        Err(_) => ui.set_wine_summary("Wine not configured".into()),
+    }
+    let reg = is_desktop_registered();
+    ui.set_desktop_registered(reg);
+    ui.set_desktop_status(if reg { "Registered" } else { "Not registered" }.into());
+}
+
+fn refresh_local_projects(ui: &AppWindow, projects_dir: &Path) {
+    let mut items = Vec::new();
+    if let Ok(entries) = fs::read_dir(projects_dir) {
+        let mut dirs_list: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs_list.sort();
+
+        for dir in dirs_list {
+            let rbxlx = fs::read_dir(&dir)
+                .ok()
+                .and_then(|mut it| {
+                    it.find_map(|e| {
+                        let p = e.ok()?.path();
+                        let ext = p.extension()?.to_str()?;
+                        if ext.eq_ignore_ascii_case("rbxlx") || ext.eq_ignore_ascii_case("rbxl") {
+                            Some(p)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            if let Some(rbxlx_path) = rbxlx {
+                let name = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("project")
+                    .to_string();
+                items.push(ProjectItem {
+                    name: name.into(),
+                    path: dir.to_string_lossy().to_string().into(),
+                    rbxlx_path: rbxlx_path.to_string_lossy().to_string().into(),
+                });
+            }
+        }
+    }
+    ui.set_local_projects(ModelRc::from(Rc::new(VecModel::from(items))));
+}
+
+fn make_progress_cb(ui_weak: Weak<AppWindow>) -> ProgressCallback {
+    Arc::new(move |ev: ProgressEvent| {
+        update_ui(&ui_weak, move |w| {
+            w.set_progress_stage(ev.stage.into());
+            w.set_progress_detail(ev.detail.into());
+            w.set_progress_value(ev.fraction as f32);
+        });
+    })
+}
+
+fn finish_task_error(ui_weak: &Weak<AppWindow>, title: &str, err: &str) {
+    let msg = format!("{title}: {err}");
+    update_ui(ui_weak, move |w| {
+        w.set_busy(false);
+        w.set_progress_stage("Error".into());
+        w.set_progress_detail(msg.clone().into());
+        append_log(&w, &msg);
+        show_toast(&w, &msg, true);
+    });
+}
+
+fn show_toast(ui: &AppWindow, msg: &str, is_error: bool) {
+    ui.set_toast_message(msg.into());
+    ui.set_toast_is_error(is_error);
+    ui.set_toast_visible(true);
+}
+
+fn append_log(ui: &AppWindow, line: &str) {
+    let mut cur = ui.get_logs_text().to_string();
+    if !cur.is_empty() {
+        cur.push('\n');
+    }
+    cur.push_str(line);
+    ui.set_logs_text(cur.into());
+}
+
+fn update_ui<F>(ui_weak: &Weak<AppWindow>, f: F)
+where
+    F: FnOnce(AppWindow) + Send + 'static,
+{
+    let weak = ui_weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = weak.upgrade() {
+            f(w);
+        }
+    });
+}
