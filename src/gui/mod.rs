@@ -77,10 +77,26 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
 
     // Wire all UI callbacks
     wire_dashboard_callbacks(&ui, &rt, &shared);
+    wire_workspace_callbacks(&ui, &rt, &shared);
     wire_ai_callbacks(&ui, &rt, &shared);
     wire_settings_callbacks(&ui, &rt, &shared);
     wire_updater_callbacks(&ui, &rt, &shared);
     wire_fflags_and_log_callbacks(&ui, &shared);
+
+    // Lightweight heartbeat observer to keep Studio Live badge up to date
+    {
+        let ui_weak = ui.as_weak();
+        let bridge = shared.bridge.clone();
+        rt.spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                let (connected, _) = bridge.studio_connection_status();
+                update_ui(&ui_weak, move |w| {
+                    w.set_studio_plugin_connected(connected);
+                });
+            }
+        });
+    }
 
     // Background startup tasks: CDN version check + optional GitHub self-update check
     trigger_cdn_check(ui.as_weak(), &rt, &shared);
@@ -225,6 +241,512 @@ fn wire_dashboard_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             trigger_cdn_check(ui_weak.clone(), &rt, &shared);
         });
     }
+}
+
+fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    // Refresh DataModel tree
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_refresh_tree(move || {
+            let filter = ui_weak
+                .upgrade()
+                .map(|w| w.get_ws_filter().to_string().to_ascii_lowercase())
+                .unwrap_or_default();
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "get_tree".into(),
+                        serde_json::json!({ "depth": 3, "max_nodes": 350 }),
+                        std::time::Duration::from_secs(10),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => {
+                        let mut flat = Vec::new();
+                        if let Some(services) = res.data.get("services").and_then(|v| v.as_array()) {
+                            for svc in services {
+                                flatten_tree_json(svc, 0, &filter, &mut flat);
+                            }
+                        }
+                        update_ui(&ui_weak, move |w| {
+                            w.set_studio_plugin_connected(true);
+                            w.set_ws_tree(ModelRc::from(Rc::new(VecModel::from(flat))));
+                        });
+                    }
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "get_tree failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| {
+                            w.set_studio_plugin_connected(false);
+                            w.set_progress_detail(msg.into());
+                        });
+                    }
+                }
+            });
+        });
+    }
+
+    // Select node -> fetch instance properties & script source
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_select_node(move |path| {
+            let path_s = path.to_string();
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "get_instance".into(),
+                        serde_json::json!({ "path": path_s }),
+                        std::time::Duration::from_secs(10),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => {
+                        let data = res.data;
+                        let cls = data
+                            .get("class_name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let src = data.get("source").and_then(|v| v.as_str()).map(String::from);
+                        let is_script = src.is_some();
+                        let mut props = Vec::new();
+                        if let Some(map) = data.get("properties").and_then(|v| v.as_object()) {
+                            for (k, v) in map {
+                                props.push(PropRowItem {
+                                    key: k.clone().into(),
+                                    value: v.to_string().trim_matches('"').to_string().into(),
+                                });
+                            }
+                        }
+                        update_ui(&ui_weak, move |w| {
+                            w.set_ws_selected_path(path_s.into());
+                            w.set_ws_selected_class(cls.into());
+                            w.set_ws_selected_is_script(is_script);
+                            w.set_ws_script_source(src.unwrap_or_default().into());
+                            w.set_ws_properties(ModelRc::from(Rc::new(VecModel::from(props))));
+                        });
+                    }
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "get_instance failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Save edited script source back to Studio
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_save_script(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let path = w.get_ws_selected_path().to_string();
+            let cls = w.get_ws_selected_class().to_string();
+            let src = w.get_ws_script_source().to_string();
+            if path.is_empty() {
+                return;
+            }
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "write_script".into(),
+                        serde_json::json!({ "path": path, "class_name": cls, "source": src }),
+                        std::time::Duration::from_secs(10),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
+                        show_toast(&w, &format!("Saved script '{path}' to Studio!"), false);
+                    }),
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "Save failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Apply property edit to selected instance
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_apply_property(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let path = w.get_ws_selected_path().to_string();
+            let key = w.get_ws_edit_prop_key().to_string().trim().to_string();
+            let raw_val = w.get_ws_edit_prop_val().to_string().trim().to_string();
+            if path.is_empty() || key.is_empty() {
+                return;
+            }
+            let parsed_val: serde_json::Value =
+                serde_json::from_str(&raw_val).unwrap_or_else(|_| serde_json::Value::String(raw_val));
+            let mut props = serde_json::Map::new();
+            props.insert(key.clone(), parsed_val);
+
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "set_properties".into(),
+                        serde_json::json!({ "path": path, "properties": props }),
+                        std::time::Duration::from_secs(10),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
+                        show_toast(&w, &format!("Updated {key} on {path}"), false);
+                        w.invoke_ws_select_node(path.into());
+                    }),
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "set_properties failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Quick create (+Part, +Script, +Folder)
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_create_quick(move |cls| {
+            let cls_s = cls.to_string();
+            let parent = ui_weak
+                .upgrade()
+                .map(|w| w.get_ws_selected_path().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    if cls_s == "Script" {
+                        "ServerScriptService".into()
+                    } else {
+                        "Workspace".into()
+                    }
+                });
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                let name = format!("New{cls_s}");
+                let params = if cls_s == "Part" {
+                    serde_json::json!({
+                        "class_name": "Part",
+                        "name": name,
+                        "parent": parent,
+                        "properties": { "Size": [6, 2, 6], "Position": [0, 4, 0], "Anchored": true }
+                    })
+                } else if cls_s == "Script" {
+                    serde_json::json!({
+                        "class_name": "Script",
+                        "name": name,
+                        "parent": parent,
+                        "source": "print('Hello from Linblox Native Workspace!')\n"
+                    })
+                } else {
+                    serde_json::json!({ "class_name": cls_s, "name": name, "parent": parent })
+                };
+                match bridge
+                    .execute_studio_rpc("create_instance".into(), params, std::time::Duration::from_secs(10))
+                    .await
+                {
+                    Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
+                        show_toast(&w, &format!("Created {cls_s} inside {parent}"), false);
+                        w.invoke_ws_refresh_tree();
+                    }),
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "create_instance failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Delete selected instance
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_delete_selected(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let path = w.get_ws_selected_path().to_string();
+            if path.is_empty() {
+                return;
+            }
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "delete_instance".into(),
+                        serde_json::json!({ "path": path }),
+                        std::time::Duration::from_secs(10),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
+                        w.set_ws_selected_path("".into());
+                        w.set_ws_selected_class("".into());
+                        w.set_ws_selected_is_script(false);
+                        show_toast(&w, &format!("Deleted {path} (Ctrl+Z to undo)"), false);
+                        w.invoke_ws_refresh_tree();
+                    }),
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "delete_instance failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Run Luau Command Bar
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_run_command(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let code = w.get_ws_command_luau().to_string();
+            if code.trim().is_empty() {
+                return;
+            }
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                match bridge
+                    .execute_studio_rpc(
+                        "run_luau".into(),
+                        serde_json::json!({ "code": code }),
+                        std::time::Duration::from_secs(15),
+                    )
+                    .await
+                {
+                    Ok(res) if res.ok => {
+                        let out = res
+                            .data
+                            .get("output")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|v| v.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            })
+                            .unwrap_or_default();
+                        let ret = res.data.get("returned").map(|v| v.to_string()).unwrap_or_default();
+                        update_ui(&ui_weak, move |w| {
+                            let mut cur = w.get_ws_output_logs().to_string();
+                            if !cur.is_empty() {
+                                cur.push('\n');
+                            }
+                            cur.push_str(&format!("> {code}"));
+                            if !out.is_empty() {
+                                cur.push('\n');
+                                cur.push_str(&out);
+                            }
+                            if !ret.is_empty() && ret != "null" && ret != "\"nil\"" {
+                                cur.push_str(&format!("\n<= {ret}"));
+                            }
+                            w.set_ws_output_logs(cur.into());
+                            w.set_ws_command_luau("".into());
+                        });
+                    }
+                    Ok(res) => {
+                        let err = res.error.unwrap_or_else(|| "run_luau failed".into());
+                        update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
+                    }
+                }
+            });
+        });
+    }
+
+    // Refresh & Clear Output
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_ws_refresh_output(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let entries = shared.bridge.recent_studio_logs(120, None);
+            let text = entries
+                .into_iter()
+                .map(|e| format!("[{}] {}", e.level.to_ascii_uppercase(), e.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+            w.set_ws_output_logs(text.into());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_ws_clear_output(move || {
+            shared.bridge.clear_studio_logs();
+            if let Some(w) = ui_weak.upgrade() {
+                w.set_ws_output_logs("".into());
+            }
+        });
+    }
+
+    // Undo / Redo
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_undo(move || {
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                let _ = bridge
+                    .execute_studio_rpc("undo".into(), serde_json::json!({}), std::time::Duration::from_secs(8))
+                    .await;
+                update_ui(&ui_weak, |w| w.invoke_ws_refresh_tree());
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        let shared = shared.clone();
+        ui.on_ws_redo(move || {
+            let ui_weak = ui_weak.clone();
+            let bridge = shared.bridge.clone();
+            rt.spawn(async move {
+                let _ = bridge
+                    .execute_studio_rpc("redo".into(), serde_json::json!({}), std::time::Duration::from_secs(8))
+                    .await;
+                update_ui(&ui_weak, |w| w.invoke_ws_refresh_tree());
+            });
+        });
+    }
+
+    // Play / Stop shortcut dispatch to Roblox Studio window
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_ws_playtest(move |action| {
+            let act = action.to_string();
+            let key = if act == "stop" { "SHIFT,F5" } else { ",F5" };
+            let dispatched = dispatch_hyprland_studio_shortcut(key);
+            if let Some(w) = ui_weak.upgrade() {
+                if dispatched {
+                    show_toast(&w, &format!("Sent {act} shortcut to Roblox Studio."), false);
+                } else {
+                    show_toast(&w, "Roblox Studio window not found on Hyprland.", true);
+                }
+            }
+        });
+    }
+}
+
+fn flatten_tree_json(
+    node: &serde_json::Value,
+    depth: i32,
+    filter: &str,
+    out: &mut Vec<TreeNodeItem>,
+) {
+    let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let class_name = node.get("class_name").and_then(|v| v.as_str()).unwrap_or("");
+    let path = node.get("path").and_then(|v| v.as_str()).unwrap_or("");
+    let is_script = matches!(class_name, "Script" | "LocalScript" | "ModuleScript");
+    let icon = match class_name {
+        "Workspace" => "🌐",
+        "ServerScriptService" | "ReplicatedStorage" | "StarterGui" | "StarterPlayer" | "Lighting" => "◈",
+        "Script" | "LocalScript" | "ModuleScript" => "📜",
+        "Folder" => "📁",
+        "Model" => "▣",
+        "Part" | "MeshPart" | "SpawnLocation" | "WedgePart" => "■",
+        _ => "•",
+    };
+
+    let matches_filter = filter.is_empty()
+        || name.to_ascii_lowercase().contains(filter)
+        || class_name.to_ascii_lowercase().contains(filter);
+
+    if matches_filter {
+        out.push(TreeNodeItem {
+            name: name.into(),
+            class_name: class_name.into(),
+            path: path.into(),
+            depth: if filter.is_empty() { depth } else { 0 },
+            icon: icon.into(),
+            is_script,
+        });
+    }
+
+    if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+        for ch in children {
+            flatten_tree_json(ch, depth + 1, filter, out);
+        }
+    }
+}
+
+fn dispatch_hyprland_studio_shortcut(mods_and_key: &str) -> bool {
+    let Ok(out) = Command::new("hyprctl").args(["clients", "-j"]).output() else {
+        return false;
+    };
+    let Ok(clients) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return false;
+    };
+    let Some(arr) = clients.as_array() else {
+        return false;
+    };
+    for c in arr {
+        let title = c.get("title").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+        let class = c.get("class").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+        if title.contains("roblox studio") || class.contains("robloxstudiobeta") {
+            if let Some(addr) = c.get("address").and_then(|v| v.as_str()) {
+                let target = format!("{mods_and_key},address:{addr}");
+                if let Ok(s) = Command::new("hyprctl")
+                    .args(["dispatch", "sendshortcut", &target])
+                    .status()
+                {
+                    return s.success();
+                }
+            }
+        }
+    }
+    false
 }
 
 fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {

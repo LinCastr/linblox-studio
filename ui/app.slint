@@ -11,6 +11,20 @@ export struct ProjectItem {
     rbxlx-path: string,
 }
 
+export struct TreeNodeItem {
+    name: string,
+    class-name: string,
+    path: string,
+    depth: int,
+    icon: string,
+    is-script: bool,
+}
+
+export struct PropRowItem {
+    key: string,
+    value: string,
+}
+
 export component AppWindow inherits Window {
     title: "Linblox Studio";
     icon: @image-url("../packaging/linblox-studio.png");
@@ -44,6 +58,20 @@ export component AppWindow inherits Window {
     // Bridge status
     in-out property <bool> bridge-online: true;
     in-out property <string> bridge-label: "127.0.0.1:44871";
+    in-out property <bool> studio-plugin-connected: false;
+
+    // Live Workspace (Native Slint Studio Companion)
+    in-out property <[TreeNodeItem]> ws-tree: [];
+    in-out property <string> ws-filter: "";
+    in-out property <string> ws-selected-path: "";
+    in-out property <string> ws-selected-class: "";
+    in-out property <bool> ws-selected-is-script: false;
+    in-out property <string> ws-script-source: "";
+    in-out property <[PropRowItem]> ws-properties: [];
+    in-out property <string> ws-edit-prop-key: "";
+    in-out property <string> ws-edit-prop-val: "";
+    in-out property <string> ws-output-logs: "";
+    in-out property <string> ws-command-luau: "";
 
     // Dashboard stats
     in-out property <string> installed-version: "Not installed";
@@ -139,6 +167,20 @@ export component AppWindow inherits Window {
     callback load-studio-log();
     callback clear-logs();
 
+    // Callbacks — Live Workspace
+    callback ws-refresh-tree();
+    callback ws-select-node(string);
+    callback ws-save-script();
+    callback ws-apply-property();
+    callback ws-create-quick(string);
+    callback ws-delete-selected();
+    callback ws-run-command();
+    callback ws-refresh-output();
+    callback ws-clear-output();
+    callback ws-undo();
+    callback ws-redo();
+    callback ws-playtest(string);
+
     HorizontalLayout {
         // ==================== SIDEBAR ====================
         Rectangle {
@@ -192,6 +234,16 @@ export component AppWindow inherits Window {
                         label: "Studio";
                         active: root.active-tab == 0;
                         clicked => { root.active-tab = 0; }
+                    }
+                    NavItem {
+                        icon-text: "◫";
+                        label: "Live Workspace";
+                        active: root.active-tab == 4;
+                        clicked => {
+                            root.active-tab = 4;
+                            root.ws-refresh-tree();
+                            root.ws-refresh-output();
+                        }
                     }
                     NavItem {
                         icon-text: "✦";
@@ -940,6 +992,305 @@ export component AppWindow inherits Window {
                             SecondaryButton {
                                 label: "Clear Logs";
                                 clicked => { root.clear-logs(); }
+                            }
+                        }
+                    }
+                }
+
+                // ---------------- TAB 4: LIVE WORKSPACE (NATIVE STUDIO COMPANION) ----------------
+                if root.active-tab == 4 : VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    // Top toolbar
+                    Rectangle {
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+                        border-radius: Theme.radius-md;
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            Rectangle {
+                                width: 9px;
+                                height: 9px;
+                                border-radius: 5px;
+                                background: root.studio-plugin-connected ? Theme.success : Theme.warning;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: root.studio-plugin-connected ? "Studio Live" : "Waiting for Studio";
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle { width: 8px; }
+
+                            SecondaryButton { label: "↻ Refresh"; height: 30px; min-width: 82px; clicked => { root.ws-refresh-tree(); root.ws-refresh-output(); } }
+                            PrimaryButton { label: "▶ Play"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("start_play"); } }
+                            DangerButton { label: "■ Stop"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("stop"); } }
+                            SecondaryButton { label: "↶ Undo"; height: 30px; min-width: 72px; clicked => { root.ws-undo(); } }
+                            SecondaryButton { label: "↷ Redo"; height: 30px; min-width: 72px; clicked => { root.ws-redo(); } }
+                        }
+                    }
+
+                    // Main 2-column IDE split: Explorer (left) + Script/Property Inspector (right)
+                    HorizontalLayout {
+                        spacing: 12px;
+                        min-height: 360px;
+
+                        // Explorer panel
+                        Rectangle {
+                            width: 280px;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            border-radius: Theme.radius-md;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: "EXPLORER";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    ChipButton { label: "+Part"; height: 24px; clicked => { root.ws-create-quick("Part"); } }
+                                    ChipButton { label: "+Script"; height: 24px; clicked => { root.ws-create-quick("Script"); } }
+                                    ChipButton { label: "+Folder"; height: 24px; clicked => { root.ws-create-quick("Folder"); } }
+                                }
+
+                                LineEdit {
+                                    text <=> root.ws-filter;
+                                    placeholder-text: "Filter instances...";
+                                    edited => { root.ws-refresh-tree(); }
+                                }
+
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    min-height: 260px;
+
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        alignment: start;
+
+                                        if root.ws-tree.length == 0 : Text {
+                                            text: "Open a place in Roblox Studio and click Refresh to load the live DataModel tree.";
+                                            font-size: 12px;
+                                            color: Theme.text-muted;
+                                            wrap: word-wrap;
+                                        }
+
+                                        for node in root.ws-tree : Rectangle {
+                                            height: 28px;
+                                            border-radius: Theme.radius-sm;
+                                            background: node.path == root.ws-selected-path ? Theme.accent-soft : (row-touch.has-hover ? Theme.surface-alt : transparent);
+
+                                            HorizontalLayout {
+                                                padding-left: 8px + node.depth * 14px;
+                                                padding-right: 8px;
+                                                spacing: 6px;
+
+                                                Text {
+                                                    text: node.icon;
+                                                    font-size: 12px;
+                                                    color: node.is-script ? Theme.accent-hover : Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                    width: 16px;
+                                                }
+                                                Text {
+                                                    text: node.name;
+                                                    font-size: 12.5px;
+                                                    font-weight: node.path == root.ws-selected-path ? 600 : 400;
+                                                    color: Theme.text-primary;
+                                                    vertical-alignment: center;
+                                                    horizontal-stretch: 1;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: node.class-name;
+                                                    font-size: 10.5px;
+                                                    color: Theme.text-muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+
+                                            row-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.ws-select-node(node.path); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inspector / Script Editor panel
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.border-subtle;
+                            border-radius: Theme.radius-md;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text {
+                                            text: root.ws-selected-path == "" ? "Select an instance in Explorer" : root.ws-selected-path;
+                                            font-size: 13.5px;
+                                            font-weight: 600;
+                                            color: Theme.text-primary;
+                                            overflow: elide;
+                                        }
+                                        if root.ws-selected-class != "" : Text {
+                                            text: root.ws-selected-class;
+                                            font-size: 11px;
+                                            color: Theme.accent-hover;
+                                        }
+                                    }
+                                    if root.ws-selected-is-script : PrimaryButton {
+                                        label: "Save Script";
+                                        height: 30px;
+                                        min-width: 96px;
+                                        clicked => { root.ws-save-script(); }
+                                    }
+                                    if root.ws-selected-path != "" : DangerButton {
+                                        label: "Delete";
+                                        height: 30px;
+                                        min-width: 72px;
+                                        clicked => { root.ws-delete-selected(); }
+                                    }
+                                }
+
+                                // Script source editor when a Script/LocalScript/ModuleScript is selected
+                                if root.ws-selected-is-script : TextEdit {
+                                    vertical-stretch: 1;
+                                    min-height: 270px;
+                                    text <=> root.ws-script-source;
+                                }
+
+                                // Properties viewer + quick property editor for non-script instances
+                                if !root.ws-selected-is-script : VerticalLayout {
+                                    vertical-stretch: 1;
+                                    spacing: 8px;
+
+                                    ScrollView {
+                                        vertical-stretch: 1;
+                                        min-height: 210px;
+
+                                        VerticalLayout {
+                                            spacing: 4px;
+                                            alignment: start;
+
+                                            for prop in root.ws-properties : Rectangle {
+                                                height: 28px;
+                                                background: Theme.surface-alt;
+                                                border-radius: Theme.radius-sm;
+
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    spacing: 10px;
+                                                    Text {
+                                                        text: prop.key;
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        color: Theme.text-secondary;
+                                                        width: 140px;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Text {
+                                                        text: prop.value;
+                                                        font-size: 12px;
+                                                        color: Theme.text-primary;
+                                                        horizontal-stretch: 1;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                }
+
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        root.ws-edit-prop-key = prop.key;
+                                                        root.ws-edit-prop-val = prop.value;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.ws-selected-path != "" : HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit {
+                                            width: 140px;
+                                            text <=> root.ws-edit-prop-key;
+                                            placeholder-text: "Property (e.g. Color)";
+                                        }
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text <=> root.ws-edit-prop-val;
+                                            placeholder-text: "Value (e.g. [0,170,255] or true or Neon)";
+                                        }
+                                        PrimaryButton {
+                                            label: "Apply";
+                                            height: 32px;
+                                            min-width: 78px;
+                                            clicked => { root.ws-apply-property(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom panel: Live Output Console + Luau Command Bar
+                    SectionCard {
+                        title: "Live Studio Output & Luau Command Bar";
+
+                        TextEdit {
+                            height: 120px;
+                            read-only: true;
+                            text: root.ws-output-logs;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.ws-command-luau;
+                                placeholder-text: "Run Luau in Studio (e.g. print(#workspace:GetChildren()))";
+                                accepted => { root.ws-run-command(); }
+                            }
+                            PrimaryButton {
+                                label: "Run Luau";
+                                height: 32px;
+                                min-width: 90px;
+                                clicked => { root.ws-run-command(); }
+                            }
+                            SecondaryButton {
+                                label: "Clear Output";
+                                height: 32px;
+                                min-width: 96px;
+                                clicked => { root.ws-clear-output(); }
                             }
                         }
                     }
