@@ -913,6 +913,240 @@ local function handleRpcCommand(cmd)
 			return false, {{ output = captured }}, "Luau runtime error: " .. tostring(retVal)
 		end
 		return true, {{ returned = serializeValue(retVal), output = captured }}, nil
+
+	elseif action == "find_instances" then
+		local root = (p.path and p.path ~= "") and resolveInstance(p.path) or game
+		if not root then return false, nil, "Root path not found: " .. tostring(p.path) end
+		local nameNeedle = p.name and string.lower(tostring(p.name)) or nil
+		local classFilter = p.class_name and tostring(p.class_name) or nil
+		local tagFilter = p.tag and tostring(p.tag) or nil
+		local limit = tonumber(p.limit) or 100
+		local matches = {{}}
+		local roots = {{}}
+		if root == game then
+			for _, svcName in ipairs(DEFAULT_ROOT_SERVICES) do
+				local okS, svc = pcall(function() return game:GetService(svcName) end)
+				if okS and svc then table.insert(roots, svc) end
+			end
+		else
+			table.insert(roots, root)
+		end
+		for _, r in ipairs(roots) do
+			for _, desc in ipairs(r:GetDescendants()) do
+				if #matches >= limit then break end
+				local okMatch = true
+				if nameNeedle and not string.find(string.lower(desc.Name), nameNeedle, 1, true) then
+					okMatch = false
+				end
+				if okMatch and classFilter and desc.ClassName ~= classFilter and not desc:IsA(classFilter) then
+					okMatch = false
+				end
+				if okMatch and tagFilter and not CollectionService:HasTag(desc, tagFilter) then
+					okMatch = false
+				end
+				if okMatch then
+					table.insert(matches, {{
+						name = desc.Name,
+						class_name = desc.ClassName,
+						path = instancePath(desc),
+					}})
+				end
+			end
+		end
+		return true, {{ matches = matches, count = #matches }}, nil
+
+	elseif action == "search_scripts" then
+		local query = tostring(p.query or "")
+		if #query == 0 then return false, nil, "query is required" end
+		local needle = p.case_sensitive and query or string.lower(query)
+		local limit = tonumber(p.limit) or 80
+		local hits = {{}}
+		for _, svcName in ipairs(DEFAULT_ROOT_SERVICES) do
+			local okS, svc = pcall(function() return game:GetService(svcName) end)
+			if okS and svc then
+				for _, desc in ipairs(svc:GetDescendants()) do
+					if #hits >= limit then break end
+					if desc:IsA("LuaSourceContainer") then
+						local src = desc.Source or ""
+						local lineNo = 0
+						for line in string.gmatch(src .. "\n", "(.-)\n") do
+							lineNo = lineNo + 1
+							local hay = p.case_sensitive and line or string.lower(line)
+							if string.find(hay, needle, 1, true) then
+								table.insert(hits, {{
+									path = instancePath(desc),
+									class_name = desc.ClassName,
+									line = lineNo,
+									text = string.sub(line, 1, 200),
+								}})
+								if #hits >= limit then break end
+							end
+						end
+					end
+				end
+			end
+		end
+		return true, {{ hits = hits, count = #hits }}, nil
+
+	elseif action == "patch_script" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Script not found: " .. tostring(p.path) end
+		if not target:IsA("LuaSourceContainer") then
+			return false, nil, "Instance is not a script (" .. target.ClassName .. ")"
+		end
+		local findStr = tostring(p.target or "")
+		local replStr = tostring(p.replacement or "")
+		if #findStr == 0 then return false, nil, "target text cannot be empty" end
+		local src = target.Source or ""
+		local replacedCount = 0
+		local newSrc
+		if p.replace_all then
+			local parts = {{}}
+			local startIdx = 1
+			while true do
+				local i, j = string.find(src, findStr, startIdx, true)
+				if not i then
+					table.insert(parts, string.sub(src, startIdx))
+					break
+				end
+				table.insert(parts, string.sub(src, startIdx, i - 1))
+				table.insert(parts, replStr)
+				replacedCount = replacedCount + 1
+				startIdx = j + 1
+			end
+			newSrc = table.concat(parts)
+		else
+			local i, j = string.find(src, findStr, 1, true)
+			if i then
+				newSrc = string.sub(src, 1, i - 1) .. replStr .. string.sub(src, j + 1)
+				replacedCount = 1
+			else
+				newSrc = src
+			end
+		end
+		if replacedCount == 0 then
+			return false, nil, "Target text not found in " .. instancePath(target)
+		end
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP patch_script")
+		target.Source = newSrc
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(target), replacements = replacedCount, length = #newSrc }}, nil
+
+	elseif action == "clone_instance" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+		local parent = p.parent and ensureParentPath(p.parent, true) or target.Parent
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP clone_instance")
+		local copy = target:Clone()
+		if not copy then
+			if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Cancel) end
+			return false, nil, "Instance is not Archivable / could not be cloned"
+		end
+		if p.name and #tostring(p.name) > 0 then copy.Name = tostring(p.name) end
+		copy.Parent = parent
+		if type(p.position) == "table" and #p.position >= 3 then
+			local cf = CFrame.new(p.position[1], p.position[2], p.position[3])
+			if copy:IsA("PVInstance") then
+				copy:PivotTo(cf)
+			end
+		end
+		Selection:Set({{ copy }})
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(copy), class_name = copy.ClassName }}, nil
+
+	elseif action == "move_instance" then
+		local target = resolveInstance(p.path)
+		if not target then return false, nil, "Instance not found: " .. tostring(p.path) end
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP move_instance")
+		if p.new_parent and #tostring(p.new_parent) > 0 then
+			local np = ensureParentPath(p.new_parent, true)
+			if not np then
+				if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Cancel) end
+				return false, nil, "new_parent not found: " .. tostring(p.new_parent)
+			end
+			target.Parent = np
+		end
+		if type(p.position) == "table" and #p.position >= 3 and target:IsA("PVInstance") then
+			local cf = CFrame.new(p.position[1], p.position[2], p.position[3])
+			if type(p.rotation_deg) == "table" and #p.rotation_deg >= 3 then
+				cf = cf * CFrame.Angles(
+					math.rad(p.rotation_deg[1]),
+					math.rad(p.rotation_deg[2]),
+					math.rad(p.rotation_deg[3])
+				)
+			end
+			target:PivotTo(cf)
+		end
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{ path = instancePath(target) }}, nil
+
+	elseif action == "set_lighting" then
+		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP set_lighting")
+		local warnings = applyPropsAttrsTags(Lighting, p.properties or p, nil, nil)
+		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
+		return true, {{
+			clock_time = Lighting.ClockTime,
+			brightness = Lighting.Brightness,
+			warnings = warnings,
+		}}, nil
+
+	elseif action == "set_camera" then
+		local cam = workspace.CurrentCamera
+		if not cam then return false, nil, "workspace.CurrentCamera is nil" end
+		local pos = p.position
+		local lookAt = p.look_at
+		if type(pos) == "table" and #pos >= 3 then
+			local posV = Vector3.new(pos[1], pos[2], pos[3])
+			if type(lookAt) == "table" and #lookAt >= 3 then
+				cam.CFrame = CFrame.lookAt(posV, Vector3.new(lookAt[1], lookAt[2], lookAt[3]))
+			else
+				cam.CFrame = CFrame.new(posV)
+			end
+		end
+		if p.fov then cam.FieldOfView = tonumber(p.fov) or cam.FieldOfView end
+		return true, {{
+			position = serializeValue(cam.CFrame.Position),
+			fov = cam.FieldOfView,
+		}}, nil
+
+	elseif action == "undo" then
+		local okU, errU = pcall(function() ChangeHistoryService:Undo() end)
+		if not okU then return false, nil, "Undo failed: " .. tostring(errU) end
+		return true, {{ undone = true }}, nil
+
+	elseif action == "redo" then
+		local okR, errR = pcall(function() ChangeHistoryService:Redo() end)
+		if not okR then return false, nil, "Redo failed: " .. tostring(errR) end
+		return true, {{ redone = true }}, nil
+
+	elseif action == "playtest_status" then
+		local RunService = game:GetService("RunService")
+		return true, {{
+			is_edit = RunService:IsEdit(),
+			is_running = RunService:IsRunning(),
+			is_run_mode = RunService:IsRunMode(),
+			is_server = RunService:IsServer(),
+			is_client = RunService:IsClient(),
+		}}, nil
+
+	elseif action == "export_all_scripts" then
+		local scripts = {{}}
+		for _, svcName in ipairs(DEFAULT_ROOT_SERVICES) do
+			local okS, svc = pcall(function() return game:GetService(svcName) end)
+			if okS and svc then
+				for _, desc in ipairs(svc:GetDescendants()) do
+					if desc:IsA("LuaSourceContainer") then
+						table.insert(scripts, {{
+							path = instancePath(desc),
+							name = desc.Name,
+							class_name = desc.ClassName,
+							source = desc.Source or "",
+						}})
+					end
+				end
+			end
+		end
+		return true, {{ scripts = scripts, count = #scripts }}, nil
 	end
 
 	return false, nil, "Unknown RPC action: " .. tostring(action)

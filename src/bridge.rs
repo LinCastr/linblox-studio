@@ -119,6 +119,13 @@ impl BridgeState {
         filtered[start..].to_vec()
     }
 
+    pub fn clear_studio_logs(&self) -> usize {
+        let mut guard = self.studio_logs.lock().unwrap();
+        let n = guard.len();
+        guard.clear();
+        n
+    }
+
     /// Dispatches an RPC command to the connected Roblox Studio plugin and awaits its response.
     pub async fn execute_studio_rpc(
         &self,
@@ -464,6 +471,15 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                 &mut stream,
                 200,
                 &json!({ "entries": entries }).to_string(),
+            )
+            .await?;
+        }
+        ("DELETE", "/studio/logs") | ("POST", "/studio/logs/clear") => {
+            let cleared = state.clear_studio_logs();
+            write_json_response(
+                &mut stream,
+                200,
+                &json!({ "ok": true, "cleared": cleared }).to_string(),
             )
             .await?;
         }

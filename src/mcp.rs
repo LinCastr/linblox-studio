@@ -1,3 +1,4 @@
+use crate::bootstrap::bootstrap_and_launch;
 use crate::bridge::{run_bridge_server, BridgeState};
 use crate::config::AppConfig;
 use crate::paths::{self_executable_path, AppPaths};
@@ -5,7 +6,10 @@ use crate::plugin::install_studio_ai_plugin;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
@@ -20,6 +24,14 @@ struct JsonRpcRequest {
     params: Value,
 }
 
+#[derive(Clone)]
+struct McpContext {
+    http: reqwest::Client,
+    base_url: String,
+    paths: AppPaths,
+    config: AppConfig,
+}
+
 /// Runs the Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
 /// Automatically ensures `LinbloxAI.rbxmx` is installed and connects to (or starts) the local Studio bridge.
 pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Result<()> {
@@ -32,11 +44,15 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
         let _ = run_bridge_server(port, bridge_state).await;
     });
 
-    let http = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let base_url = format!("http://127.0.0.1:{port}");
+    let ctx = McpContext {
+        http: reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(30))
+            .build()?,
+        base_url: format!("http://127.0.0.1:{port}"),
+        paths: paths.clone(),
+        config: config.clone(),
+    };
 
     let stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
@@ -66,7 +82,7 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
             continue;
         };
 
-        let response = handle_mcp_request(&http, &base_url, id, &req.method, &req.params).await;
+        let response = handle_mcp_request(&ctx, id, &req.method, &req.params).await;
         write_rpc_line(&mut stdout, &response).await?;
     }
 
@@ -88,13 +104,7 @@ pub fn print_mcp_config() -> Result<()> {
     Ok(())
 }
 
-async fn handle_mcp_request(
-    http: &reqwest::Client,
-    base_url: &str,
-    id: Value,
-    method: &str,
-    params: &Value,
-) -> Value {
+async fn handle_mcp_request(ctx: &McpContext, id: Value, method: &str, params: &Value) -> Value {
     match method {
         "initialize" => json!({
             "jsonrpc": "2.0",
@@ -129,7 +139,7 @@ async fn handle_mcp_request(
                 .unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
 
-            match dispatch_tool_call(http, base_url, name, args).await {
+            match dispatch_tool_call(ctx, name, args).await {
                 Ok(data) => json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -166,13 +176,12 @@ async fn handle_mcp_request(
 }
 
 async fn dispatch_tool_call(
-    http: &reqwest::Client,
-    base_url: &str,
+    ctx: &McpContext,
     name: &str,
     args: Value,
 ) -> std::result::Result<Value, String> {
     match name {
-        "studio_status" => http_get_json(http, &format!("{base_url}/studio/status")).await,
+        "studio_status" => http_get_json(&ctx.http, &format!("{}/studio/status", ctx.base_url)).await,
         "get_console_output" => {
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100);
             let level = args
@@ -180,43 +189,326 @@ async fn dispatch_tool_call(
                 .and_then(|v| v.as_str())
                 .unwrap_or("all");
             http_get_json(
-                http,
-                &format!("{base_url}/studio/logs?limit={limit}&level={level}"),
+                &ctx.http,
+                &format!("{}/studio/logs?limit={limit}&level={level}", ctx.base_url),
+            )
+            .await
+        }
+        "clear_console_output" => {
+            http_post_json(
+                &ctx.http,
+                &format!("{}/studio/logs/clear", ctx.base_url),
+                &json!({}),
             )
             .await
         }
         "set_active_project" => {
-            http_post_json(http, &format!("{base_url}/active-project"), &args).await
+            http_post_json(
+                &ctx.http,
+                &format!("{}/active-project", ctx.base_url),
+                &args,
+            )
+            .await
         }
+        "launch_studio" => handle_launch_studio(ctx, &args).await,
+        "studio_screenshot" => handle_studio_screenshot(ctx, &args).await,
+        "playtest_control" => handle_playtest_control(ctx, &args).await,
+        "export_all_scripts" => handle_export_all_scripts(ctx, &args).await,
         "get_tree"
         | "get_instance"
+        | "find_instances"
         | "read_script"
         | "write_script"
+        | "patch_script"
+        | "search_scripts"
         | "create_instance"
         | "set_properties"
+        | "clone_instance"
+        | "move_instance"
         | "delete_instance"
+        | "set_lighting"
+        | "set_camera"
+        | "undo"
+        | "redo"
         | "run_luau"
         | "get_selection"
         | "set_selection"
-        | "insert_asset" => {
-            let body = json!({
-                "action": name,
-                "params": args,
-                "timeout_ms": 20000
-            });
-            let resp = http_post_json(http, &format!("{base_url}/rpc"), &body).await?;
-            if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-                Ok(resp.get("data").cloned().unwrap_or(Value::Null))
-            } else {
-                let err = resp
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Studio RPC failed");
-                Err(err.to_string())
-            }
-        }
+        | "insert_asset" => call_studio_rpc(ctx, name, args).await,
         _ => Err(format!("Unknown tool: {name}")),
     }
+}
+
+async fn call_studio_rpc(
+    ctx: &McpContext,
+    action: &str,
+    params: Value,
+) -> std::result::Result<Value, String> {
+    let body = json!({
+        "action": action,
+        "params": params,
+        "timeout_ms": 20000
+    });
+    let resp = http_post_json(&ctx.http, &format!("{}/rpc", ctx.base_url), &body).await?;
+    if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        Ok(resp.get("data").cloned().unwrap_or(Value::Null))
+    } else {
+        let err = resp
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Studio RPC failed");
+        Err(err.to_string())
+    }
+}
+
+async fn handle_launch_studio(
+    ctx: &McpContext,
+    args: &Value,
+) -> std::result::Result<Value, String> {
+    let mut launch_args = Vec::new();
+    if let Some(place) = args.get("place_path").and_then(|v| v.as_str()) {
+        if !place.trim().is_empty() {
+            launch_args.push(place.to_string());
+        }
+    }
+    let child = bootstrap_and_launch(&ctx.paths, &ctx.config, &launch_args, None)
+        .await
+        .map_err(|e| format!("Failed to launch Roblox Studio: {e:#}"))?;
+    Ok(json!({
+        "launched": true,
+        "pid": child.id(),
+        "place_path": launch_args.first(),
+        "note": "Studio is starting; wait a few seconds and call studio_status until connected=true."
+    }))
+}
+
+async fn handle_export_all_scripts(
+    ctx: &McpContext,
+    args: &Value,
+) -> std::result::Result<Value, String> {
+    let rpc_data = call_studio_rpc(ctx, "export_all_scripts", json!({})).await?;
+    let output_dir = args
+        .get("output_dir")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ctx.paths.projects_dir.join("studio-export"));
+
+    let scripts = rpc_data
+        .get("scripts")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Studio did not return scripts array".to_string())?;
+
+    let mut written = Vec::new();
+    for item in scripts {
+        let raw_path = item.get("path").and_then(|v| v.as_str()).unwrap_or("Script");
+        let class_name = item.get("class_name").and_then(|v| v.as_str()).unwrap_or("Script");
+        let source = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
+        let ext = match class_name {
+            "Script" => ".server.luau",
+            "LocalScript" => ".client.luau",
+            _ => ".luau",
+        };
+        let sanitized: PathBuf = raw_path
+            .split('/')
+            .filter(|seg| !seg.is_empty() && *seg != ".." && *seg != ".")
+            .map(|seg| seg.replace(['\\', ':', '*', '?', '"', '<', '>', '|'], "_"))
+            .collect();
+        let mut target = output_dir.join(sanitized);
+        let fname = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("script")
+            .to_string();
+        target.set_file_name(format!("{fname}{ext}"));
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
+        }
+        fs::write(&target, source).map_err(|e| format!("Failed writing {}: {e}", target.display()))?;
+        written.push(target.to_string_lossy().to_string());
+    }
+
+    Ok(json!({
+        "output_dir": output_dir.to_string_lossy(),
+        "exported_count": written.len(),
+        "files": written
+    }))
+}
+
+async fn handle_studio_screenshot(
+    ctx: &McpContext,
+    args: &Value,
+) -> std::result::Result<Value, String> {
+    // Optionally aim Studio's viewport camera before capturing
+    if args.get("camera_position").is_some() {
+        let cam_params = json!({
+            "position": args.get("camera_position"),
+            "look_at": args.get("camera_look_at"),
+            "fov": args.get("fov"),
+        });
+        let _ = call_studio_rpc(ctx, "set_camera", cam_params).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    let shots_dir = ctx.paths.cache_dir.join("screenshots");
+    fs::create_dir_all(&shots_dir).map_err(|e| format!("Failed to create screenshots dir: {e}"))?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let out_path = shots_dir.join(format!("studio-{ts}.png"));
+
+    // Try Hyprland window geometry first so we capture only the Roblox Studio window cleanly
+    if let Some((geometry, title)) = find_hyprland_studio_window().map(|w| (w.geometry, w.title)) {
+        let status = Command::new("grim")
+            .args(["-g", &geometry, &out_path.to_string_lossy()])
+            .status();
+        if let Ok(s) = status {
+            if s.success() && out_path.exists() {
+                return Ok(json!({
+                    "path": out_path.to_string_lossy(),
+                    "window_title": title,
+                    "geometry": geometry,
+                    "method": "hyprland+grim"
+                }));
+            }
+        }
+    }
+
+    // Fallback 1: full Wayland screenshot via grim
+    if let Ok(s) = Command::new("grim").arg(&out_path).status() {
+        if s.success() && out_path.exists() {
+            return Ok(json!({
+                "path": out_path.to_string_lossy(),
+                "method": "grim-fullscreen"
+            }));
+        }
+    }
+
+    // Fallback 2: X11 ImageMagick import
+    if let Ok(s) = Command::new("import")
+        .args(["-window", "root", &out_path.to_string_lossy()])
+        .status()
+    {
+        if s.success() && out_path.exists() {
+            return Ok(json!({
+                "path": out_path.to_string_lossy(),
+                "method": "x11-import"
+            }));
+        }
+    }
+
+    Err("Could not capture screenshot (install `grim` on Wayland or ImageMagick `import` on X11).".into())
+}
+
+async fn handle_playtest_control(
+    ctx: &McpContext,
+    args: &Value,
+) -> std::result::Result<Value, String> {
+    let action = args
+        .get("action")
+        .and_then(|v| v.as_str())
+        .unwrap_or("status");
+
+    if action == "status" {
+        return call_studio_rpc(ctx, "playtest_status", json!({})).await;
+    }
+
+    let (hypr_mods, hypr_key, xdotool_key) = match action {
+        "start_play" => ("", "F5", "F5"),
+        "start_run" => ("", "F8", "F8"),
+        "stop" => ("SHIFT", "F5", "shift+F5"),
+        _ => return Err("action must be 'status', 'start_play', 'start_run', or 'stop'".into()),
+    };
+
+    let mut dispatched_via = None;
+    if let Some(win) = find_hyprland_studio_window() {
+        let target = format!("{hypr_mods},{hypr_key},address:{}", win.address);
+        if let Ok(s) = Command::new("hyprctl")
+            .args(["dispatch", "sendshortcut", &target])
+            .status()
+        {
+            if s.success() {
+                dispatched_via = Some(format!("hyprctl sendshortcut ({})", win.title));
+            }
+        }
+    }
+
+    if dispatched_via.is_none() {
+        if let Ok(s) = Command::new("xdotool")
+            .args(["search", "--name", "Roblox Studio", "key", xdotool_key])
+            .status()
+        {
+            if s.success() {
+                dispatched_via = Some(format!("xdotool ({xdotool_key})"));
+            }
+        }
+    }
+
+    let Some(method) = dispatched_via else {
+        return Err(
+            "Could not find Roblox Studio window to send playtest shortcut (requires Hyprland `hyprctl` or X11 `xdotool`).".into(),
+        );
+    };
+
+    let wait_secs = args
+        .get("wait_seconds")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .min(30);
+    if wait_secs > 0 {
+        tokio::time::sleep(Duration::from_secs(wait_secs)).await;
+    }
+
+    let logs = http_get_json(
+        &ctx.http,
+        &format!("{}/studio/logs?limit=50&level=all", ctx.base_url),
+    )
+    .await
+    .ok();
+
+    Ok(json!({
+        "action": action,
+        "dispatched_via": method,
+        "waited_seconds": wait_secs,
+        "recent_logs": logs.and_then(|v| v.get("entries").cloned()).unwrap_or_else(|| json!([]))
+    }))
+}
+
+struct HyprWindow {
+    address: String,
+    title: String,
+    geometry: String,
+}
+
+fn find_hyprland_studio_window() -> Option<HyprWindow> {
+    let out = Command::new("hyprctl").args(["clients", "-j"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let clients: Value = serde_json::from_slice(&out.stdout).ok()?;
+    for c in clients.as_array()? {
+        let title = c.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let class = c.get("class").and_then(|v| v.as_str()).unwrap_or("");
+        let t_low = title.to_ascii_lowercase();
+        let c_low = class.to_ascii_lowercase();
+        if t_low.contains("roblox studio") || c_low.contains("robloxstudiobeta") {
+            let addr = c.get("address").and_then(|v| v.as_str())?.to_string();
+            let at = c.get("at")?.as_array()?;
+            let size = c.get("size")?.as_array()?;
+            let x = at.first()?.as_i64()?;
+            let y = at.get(1)?.as_i64()?;
+            let w = size.first()?.as_i64()?;
+            let h = size.get(1)?.as_i64()?;
+            if w > 0 && h > 0 {
+                return Some(HyprWindow {
+                    address: addr,
+                    title: title.to_string(),
+                    geometry: format!("{x},{y} {w}x{h}"),
+                });
+            }
+        }
+    }
+    None
 }
 
 async fn http_get_json(http: &reqwest::Client, url: &str) -> std::result::Result<Value, String> {
@@ -260,6 +552,16 @@ pub fn mcp_tool_definitions() -> Value {
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
+            "name": "launch_studio",
+            "description": "Launch Roblox Studio on Linux (optionally opening a specific .rbxl or .rbxlx place file).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "place_path": { "type": "string", "description": "Optional path to a .rbxl or .rbxlx file." }
+                }
+            }
+        },
+        {
             "name": "get_tree",
             "description": "Inspect the Roblox DataModel instance hierarchy from a given path (or all main services when omitted).",
             "inputSchema": {
@@ -283,6 +585,33 @@ pub fn mcp_tool_definitions() -> Value {
             }
         },
         {
+            "name": "find_instances",
+            "description": "Search for instances anywhere in the DataModel by substring name, ClassName/IsA, and/or CollectionService tag.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Optional root path to restrict search." },
+                    "name": { "type": "string", "description": "Case-insensitive substring match on instance Name." },
+                    "class_name": { "type": "string", "description": "Exact ClassName or IsA base class (e.g. 'BasePart', 'Script', 'ProximityPrompt')." },
+                    "tag": { "type": "string", "description": "CollectionService tag filter." },
+                    "limit": { "type": "integer", "description": "Max matches (default 100)." }
+                }
+            }
+        },
+        {
+            "name": "search_scripts",
+            "description": "Grep across all Script, LocalScript, and ModuleScript sources in the place, returning path, line number, and matching text.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string", "description": "Substring to search for." },
+                    "case_sensitive": { "type": "boolean", "description": "Default false." },
+                    "limit": { "type": "integer", "description": "Max hits (default 80)." }
+                }
+            }
+        },
+        {
             "name": "read_script",
             "description": "Read the full Luau source code of a Script, LocalScript, or ModuleScript in Roblox Studio.",
             "inputSchema": {
@@ -295,7 +624,7 @@ pub fn mcp_tool_definitions() -> Value {
         },
         {
             "name": "write_script",
-            "description": "Create or update any Script, LocalScript, or ModuleScript anywhere in the DataModel (with Undo support).",
+            "description": "Create or overwrite any Script, LocalScript, or ModuleScript anywhere in the DataModel (with Undo support).",
             "inputSchema": {
                 "type": "object",
                 "required": ["path", "source"],
@@ -304,6 +633,20 @@ pub fn mcp_tool_definitions() -> Value {
                     "class_name": { "type": "string", "enum": ["Script", "LocalScript", "ModuleScript"], "description": "Defaults to 'Script'." },
                     "source": { "type": "string", "description": "Full Luau source code." },
                     "create_parents": { "type": "boolean", "description": "Auto-create missing Folder parents (default true)." }
+                }
+            }
+        },
+        {
+            "name": "patch_script",
+            "description": "Surgically replace an exact substring inside an existing Studio script without rewriting the entire file (with Undo support).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path", "target", "replacement"],
+                "properties": {
+                    "path": { "type": "string", "description": "Script path." },
+                    "target": { "type": "string", "description": "Exact existing text to replace." },
+                    "replacement": { "type": "string", "description": "Replacement text." },
+                    "replace_all": { "type": "boolean", "description": "Replace all occurrences (default false)." }
                 }
             }
         },
@@ -339,6 +682,34 @@ pub fn mcp_tool_definitions() -> Value {
             }
         },
         {
+            "name": "clone_instance",
+            "description": "Clone an existing Part, Model, UI element, or script to a target parent/position (with Undo support).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": { "type": "string", "description": "Source instance path." },
+                    "parent": { "type": "string", "description": "Optional destination parent path." },
+                    "name": { "type": "string", "description": "Optional new name for the clone." },
+                    "position": { "type": "array", "items": { "type": "number" }, "description": "Optional [x, y, z] world position via PivotTo." }
+                }
+            }
+        },
+        {
+            "name": "move_instance",
+            "description": "Reparent and/or move/rotate an instance or entire Model via PivotTo (with Undo support).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": { "type": "string", "description": "Instance path." },
+                    "new_parent": { "type": "string", "description": "Optional new parent path." },
+                    "position": { "type": "array", "items": { "type": "number" }, "description": "Optional [x, y, z] position." },
+                    "rotation_deg": { "type": "array", "items": { "type": "number" }, "description": "Optional [rx, ry, rz] Euler rotation in degrees." }
+                }
+            }
+        },
+        {
             "name": "delete_instance",
             "description": "Destroy an instance in Roblox Studio by path (with Undo support).",
             "inputSchema": {
@@ -348,6 +719,64 @@ pub fn mcp_tool_definitions() -> Value {
                     "path": { "type": "string", "description": "Instance path to remove." }
                 }
             }
+        },
+        {
+            "name": "set_lighting",
+            "description": "Configure Roblox Lighting service properties (ClockTime, Brightness, Ambient, OutdoorAmbient, FogEnd, FogColor, etc.).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["properties"],
+                "properties": {
+                    "properties": { "type": "object", "description": "Lighting properties to apply." }
+                }
+            }
+        },
+        {
+            "name": "set_camera",
+            "description": "Position Roblox Studio's viewport CurrentCamera (useful before taking a studio_screenshot).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["position"],
+                "properties": {
+                    "position": { "type": "array", "items": { "type": "number" }, "description": "[x, y, z] camera position." },
+                    "look_at": { "type": "array", "items": { "type": "number" }, "description": "Optional [x, y, z] target point." },
+                    "fov": { "type": "number", "description": "Optional FieldOfView (default unchanged)." }
+                }
+            }
+        },
+        {
+            "name": "studio_screenshot",
+            "description": "Capture a PNG screenshot of the Roblox Studio window on Linux (optionally aiming the 3D camera first) so the agent can visually inspect the scene.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "camera_position": { "type": "array", "items": { "type": "number" }, "description": "Optional [x, y, z] camera position to set before capturing." },
+                    "camera_look_at": { "type": "array", "items": { "type": "number" }, "description": "Optional [x, y, z] look-at point." },
+                    "fov": { "type": "number" }
+                }
+            }
+        },
+        {
+            "name": "playtest_control",
+            "description": "Check RunService playtest status or trigger Play (F5), Run (F8), or Stop (Shift+F5) on Roblox Studio and collect resulting Output logs.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["action"],
+                "properties": {
+                    "action": { "type": "string", "enum": ["status", "start_play", "start_run", "stop"] },
+                    "wait_seconds": { "type": "integer", "description": "Optional seconds to wait after dispatching shortcut before returning recent Output logs (0-30)." }
+                }
+            }
+        },
+        {
+            "name": "undo",
+            "description": "Trigger ChangeHistoryService:Undo() in Roblox Studio.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "redo",
+            "description": "Trigger ChangeHistoryService:Redo() in Roblox Studio.",
+            "inputSchema": { "type": "object", "properties": {} }
         },
         {
             "name": "run_luau",
@@ -370,6 +799,11 @@ pub fn mcp_tool_definitions() -> Value {
                     "level": { "type": "string", "enum": ["all", "output", "info", "warn", "error"], "description": "Optional log level filter." }
                 }
             }
+        },
+        {
+            "name": "clear_console_output",
+            "description": "Clear the buffered Studio Output logs on the local bridge before starting a fresh test run.",
+            "inputSchema": { "type": "object", "properties": {} }
         },
         {
             "name": "get_selection",
@@ -400,6 +834,16 @@ pub fn mcp_tool_definitions() -> Value {
             }
         },
         {
+            "name": "export_all_scripts",
+            "description": "Export every Script, LocalScript, and ModuleScript across all services in the current Studio place to a Linux directory preserving hierarchy.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "output_dir": { "type": "string", "description": "Target Linux directory (defaults to ~/Documents/LinbloxProjects/studio-export)." }
+                }
+            }
+        },
+        {
             "name": "set_active_project",
             "description": "Bind a Linux Linblox project directory to the live inotify watcher and Studio sync bridge.",
             "inputSchema": {
@@ -419,16 +863,42 @@ mod tests {
 
     #[tokio::test]
     async fn handles_initialize_and_tools_list() {
-        let http = reqwest::Client::new();
-        let init = handle_mcp_request(&http, "http://127.0.0.1:1", json!(1), "initialize", &json!({})).await;
+        let ctx = McpContext {
+            http: reqwest::Client::new(),
+            base_url: "http://127.0.0.1:1".into(),
+            paths: AppPaths::resolve().unwrap(),
+            config: AppConfig::default(),
+        };
+        let init = handle_mcp_request(&ctx, json!(1), "initialize", &json!({})).await;
         assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
         assert_eq!(init["result"]["serverInfo"]["name"], "linblox-studio");
 
-        let list = handle_mcp_request(&http, "http://127.0.0.1:1", json!(2), "tools/list", &json!({})).await;
+        let list = handle_mcp_request(&ctx, json!(2), "tools/list", &json!({})).await;
         let tools = list["result"]["tools"].as_array().expect("tools array");
-        assert!(tools.len() >= 14);
-        assert!(tools.iter().any(|t| t["name"] == "run_luau"));
-        assert!(tools.iter().any(|t| t["name"] == "get_console_output"));
-        assert!(tools.iter().any(|t| t["name"] == "get_tree"));
+        assert_eq!(tools.len(), 28);
+        for expected in [
+            "studio_status",
+            "launch_studio",
+            "find_instances",
+            "search_scripts",
+            "patch_script",
+            "clone_instance",
+            "move_instance",
+            "set_lighting",
+            "set_camera",
+            "studio_screenshot",
+            "playtest_control",
+            "undo",
+            "redo",
+            "run_luau",
+            "get_console_output",
+            "clear_console_output",
+            "export_all_scripts",
+        ] {
+            assert!(
+                tools.iter().any(|t| t["name"] == expected),
+                "missing expected MCP tool: {expected}"
+            );
+        }
     }
 }
