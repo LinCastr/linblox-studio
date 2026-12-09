@@ -25,6 +25,20 @@ Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage*
 
 ## Quick Start
 
+### One-Line Linux Installer (Recommended)
+Installs the native `x86_64` binary to `~/.local/bin/linblox-studio`, verifies `SHA256SUMS`, and registers the desktop launcher, icon, `.rbxl`/`.rbxlx` MIME types, and `roblox-studio-auth://` OAuth handler automatically:
+```bash
+curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/scripts/install.sh | bash
+```
+To update later, click **Update Now** inside the Slint UI or run:
+```bash
+linblox-studio update
+```
+To uninstall cleanly (preserving projects and Wine prefix):
+```bash
+curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/scripts/install.sh | bash -s -- --uninstall
+```
+
 ### Run the Portable AppImage
 ```bash
 ./scripts/build-appimage.sh
@@ -35,7 +49,7 @@ Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage*
 ```bash
 cargo build --release
 
-# Open the GTK4/Libadwaita Studio & AI Game Creator GUI
+# Open the Slint Studio & AI Game Creator GUI
 ./target/release/linblox-studio
 
 # Generate a playable Roblox game with AI and immediately open it inside Roblox Studio!
