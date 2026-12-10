@@ -1153,8 +1153,10 @@ local function handleRpcCommand(cmd)
 end
 
 -- Stream Studio LogService.MessageOut to bridge ring buffer
+local pluginAlive = true
 local pendingLogs = {{}}
-LogService.MessageOut:Connect(function(message, msgType)
+local logConn = LogService.MessageOut:Connect(function(message, msgType)
+	if not pluginAlive then return end
 	local level = "output"
 	if msgType == Enum.MessageType.MessageWarning then
 		level = "warn"
@@ -1169,9 +1171,19 @@ LogService.MessageOut:Connect(function(message, msgType)
 	end
 end)
 
+plugin.Unloading:Connect(function()
+	pluginAlive = false
+	autoWatching = false
+	if logConn then
+		logConn:Disconnect()
+		logConn = nil
+	end
+end)
+
 task.spawn(function()
-	while true do
+	while pluginAlive do
 		task.wait(1.2)
+		if not pluginAlive then break end
 		if #pendingLogs > 0 then
 			local batch = pendingLogs
 			pendingLogs = {{}}
@@ -1189,13 +1201,14 @@ end)
 
 -- Long-polling RPC loop (auto-starts so external MCP agents work without manual clicking)
 task.spawn(function()
-	while true do
+	while pluginAlive do
 		local ok, resp = pcall(function()
 			return HttpService:RequestAsync({{
 				Url = BRIDGE_URL .. "/studio/poll",
 				Method = "GET",
 			}})
 		end)
+		if not pluginAlive then break end
 		if ok and resp.StatusCode == 200 then
 			local okDec, payload = pcall(function() return HttpService:JSONDecode(resp.Body) end)
 			if okDec and payload and payload.command then
