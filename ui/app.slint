@@ -84,10 +84,10 @@ export component AppWindow inherits Window {
     in-out property <int> gpu-index: 0;
     in-out property <[string]> wine-source-options: [
         "System Wine (/usr/bin/wine)",
-        "Patched Studio Wine (Auto-download Kombucha)",
+        "Patched Studio Wine (Kombucha — Recommended)",
         "Custom Wine Root Directory"
     ];
-    in-out property <int> wine-source-index: 0;
+    in-out property <int> wine-source-index: 1;
     in-out property <string> custom-wine-root: "";
     in-out property <string> studio-channel: "";
     in-out property <string> forced-version: "";
@@ -126,6 +126,7 @@ export component AppWindow inherits Window {
     callback open-winecfg();
     callback open-regedit();
     callback open-data-folder();
+    callback reset-auth-cache();
     callback kill-wineserver();
 
     // Callbacks — Updates
@@ -825,6 +826,7 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             SecondaryButton { label: "Open Data Folder"; clicked => { root.open-data-folder(); } }
+                            SecondaryButton { label: "Reset Auth & Publish Cache"; clicked => { root.reset-auth-cache(); } }
                             DangerButton { label: "Kill Wineserver"; clicked => { root.kill-wineserver(); } }
                         }
                     }

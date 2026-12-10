@@ -123,14 +123,24 @@ pub async fn resolve_wine_bins(
                 });
             }
 
-            let rel: GithubRelease = client
+            let rel: GithubRelease = match client
                 .get("https://api.github.com/repos/vinegarhq/kombucha/releases/latest")
-                .header("User-Agent", "rblx-studio-linux/0.1")
+                .header("User-Agent", "linblox-studio/0.3")
                 .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
+                .await
+            {
+                Ok(resp) => match resp.error_for_status() {
+                    Ok(ok_resp) => ok_resp.json().await?,
+                    Err(e) => {
+                        tracing::warn!("Kombucha release fetch failed ({e}); falling back to system Wine");
+                        return Ok((WineBins::from_system()?, None));
+                    }
+                },
+                Err(e) => {
+                    tracing::warn!("Offline or GitHub unreachable for Kombucha ({e}); falling back to system Wine");
+                    return Ok((WineBins::from_system()?, None));
+                }
+            };
 
             let asset = rel
                 .assets
@@ -234,12 +244,14 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
         );
     }
     env.insert("XR_LOADER_DEBUG".to_string(), "none".to_string());
+    // Required for Roblox Studio 0.749+ shipping mimalloc under Wine (matches Kombucha patch 0004).
+    env.insert("MIMALLOC_FORCE_REDIRECT".to_string(), "1".to_string());
 
     match config.renderer {
         Renderer::Dxvk => {
             env.insert(
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
-                "--in-process-gpu --use-angle=vulkan".to_string(),
+                "--in-process-gpu --disable-gpu-compositing --use-angle=vulkan".to_string(),
             );
             env.insert("WINE_D3D_CONFIG".to_string(), "renderer=vulkan".to_string());
             env.insert(
@@ -247,10 +259,10 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
                 paths.dxvk_cache_dir.to_string_lossy().to_string(),
             );
             env.insert("DXVK_LOG_PATH".to_string(), "none".to_string());
-            // Expose true NVIDIA PCI VendorId (0x10de) to Roblox Studio instead of DXVK's AMD spoof (0x1002).
+            // Expose true NVIDIA PCI VendorId (0x10de) and enable VSync to prevent XWayland/Qt5 swapchain flicker.
             env.insert(
                 "DXVK_CONFIG".to_string(),
-                "dxgi.hideNvidiaGpu = False".to_string(),
+                "dxgi.hideNvidiaGpu = False; dxgi.syncInterval = 1".to_string(),
             );
             if !config.debug_logs {
                 env.insert("DXVK_LOG_LEVEL".to_string(), "warn".to_string());
@@ -259,14 +271,14 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
         Renderer::Vulkan => {
             env.insert(
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
-                "--in-process-gpu --use-angle=vulkan".to_string(),
+                "--in-process-gpu --disable-gpu-compositing --use-angle=vulkan".to_string(),
             );
             env.insert("WINE_D3D_CONFIG".to_string(), "renderer=vulkan".to_string());
         }
         Renderer::D3d11 | Renderer::OpenGl => {
             env.insert(
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".to_string(),
-                "--in-process-gpu --use-angle=gl".to_string(),
+                "--in-process-gpu --disable-gpu-compositing --use-angle=gl".to_string(),
             );
             env.insert("WINE_D3D_CONFIG".to_string(), "renderer=gl".to_string());
         }
@@ -327,6 +339,10 @@ pub async fn prepare_prefix(
     let first_init = !paths.prefix_dir.join("system.reg").exists();
     fs::create_dir_all(&paths.prefix_dir)?;
     fs::create_dir_all(&paths.appdata_dir)?;
+    // Ensure Temp and Roblox LocalStorage exist inside redirected Local AppData (required for Publish upload temp files & auth cookies).
+    fs::create_dir_all(paths.appdata_dir.join("Temp"))?;
+    fs::create_dir_all(paths.appdata_dir.join("Roblox").join("LocalStorage"))?;
+    fs::create_dir_all(paths.appdata_dir.join("Roblox").join("logs"))?;
 
     let env = build_wine_env(paths, config);
 
@@ -392,7 +408,14 @@ pub async fn prepare_prefix(
             )
             .await;
         }
+
+        // Restart wineserver so redirected Local AppData / Temp take effect immediately on first session.
+        let _ = run_wine_tool(&bins.wineboot, &["-r"], &env).await;
     }
+
+    // Apply idempotent Studio compatibility overrides (WebView2 anti-flicker win8 spoof, font replacement,
+    // and native VC++ runtime overrides matching Kombucha) on both new and existing prefixes.
+    apply_studio_registry_fixes(bins, &env).await;
 
     // Apply custom DPI override if requested.
     if let Some(dpi) = config.dpi_scale {
@@ -561,6 +584,15 @@ pub fn spawn_studio_process(
     cmd.current_dir(paths.version_dir(guid));
     cmd.envs(&env);
 
+    // On Wayland desktops with XWayland (`DISPLAY` set), unset `WAYLAND_DISPLAY` for Wine so it uses
+    // `winex11.drv` instead of Wine 11's experimental `winewayland.drv`, which causes severe viewport/UI flickering in Studio.
+    if should_force_xwayland(
+        std::env::var_os("DISPLAY").is_some(),
+        config.env.contains_key("WAYLAND_DISPLAY"),
+    ) {
+        cmd.env_remove("WAYLAND_DISPLAY");
+    }
+
     // Do not wrap `roblox-studio-auth:` callbacks in a separate virtual desktop so Wine IPC
     // delivers the OAuth token directly to the running Studio window.
     if config.virtual_desktop && !is_auth_callback {
@@ -646,6 +678,68 @@ pub fn kill_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfig) ->
     Ok(())
 }
 
+/// Returns true when Wine should run via `winex11.drv` (XWayland) instead of Wine 11's experimental
+/// `winewayland.drv`, preventing severe viewport/widget flickering in Roblox Studio.
+pub fn should_force_xwayland(has_x11_display: bool, user_explicit_wayland: bool) -> bool {
+    has_x11_display && !user_explicit_wayland
+}
+
+/// Applies idempotent Studio registry overrides (Kombucha-compatible) in a single fast `regedit /S` pass:
+/// - `msedgewebview2.exe -> Version = win8` (fixes WebView2/DirectComposition flickering in Wine Staging)
+/// - `Fonts\Replacements -> Arial = Sans`
+/// - Native VC++ runtime overrides (`msvcp140`, `vcruntime140`, `concrt140`, etc.) bundled by Studio
+async fn apply_studio_registry_fixes(bins: &WineBins, env: &BTreeMap<String, String>) {
+    const REG_CONTENT: &str = concat!(
+        "Windows Registry Editor Version 5.00\r\n\r\n",
+        "[HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\msedgewebview2.exe]\r\n",
+        "\"Version\"=\"win8\"\r\n\r\n",
+        "[HKEY_CURRENT_USER\\Software\\Wine\\Fonts\\Replacements]\r\n",
+        "\"Arial\"=\"Sans\"\r\n\r\n",
+        "[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\r\n",
+        "\"concrt140\"=\"native,builtin\"\r\n",
+        "\"msvcp140\"=\"native,builtin\"\r\n",
+        "\"msvcp140_1\"=\"native,builtin\"\r\n",
+        "\"msvcp140_2\"=\"native,builtin\"\r\n",
+        "\"msvcp140_codecvt_ids\"=\"native,builtin\"\r\n",
+        "\"vccorlib140\"=\"native,builtin\"\r\n",
+        "\"vcruntime140\"=\"native,builtin\"\r\n",
+        "\"vcruntime140_1\"=\"native,builtin\"\r\n"
+    );
+
+    let tmp_reg = std::env::temp_dir().join(format!("linblox_overrides_{}.reg", std::process::id()));
+    if fs::write(&tmp_reg, REG_CONTENT).is_ok() {
+        let win_reg_path = linux_to_wine_path(&tmp_reg);
+        let _ = run_wine_tool(&bins.wine, &["regedit", "/S", &win_reg_path], env).await;
+        let _ = fs::remove_file(&tmp_reg);
+    }
+}
+
+/// Clears stale Roblox Studio auth cookies & temporary upload files (fixing "Could not publish"
+/// caused by desynced OAuth/ROBLOSECURITY sessions) without deleting user places or plugins.
+pub fn reset_studio_auth_cache(paths: &AppPaths) -> Result<usize> {
+    let mut removed = 0usize;
+    let local_storage = paths.appdata_dir.join("Roblox").join("LocalStorage");
+    for fname in [
+        "RobloxCookies.dat",
+        "memStorageCache.json",
+        "appStorage.json",
+    ] {
+        let p = local_storage.join(fname);
+        if p.exists() && fs::remove_file(&p).is_ok() {
+            removed += 1;
+        }
+    }
+
+    let temp_dir = paths.appdata_dir.join("Temp");
+    if temp_dir.exists() {
+        let _ = fs::remove_dir_all(&temp_dir);
+        removed += 1;
+    }
+    fs::create_dir_all(&temp_dir)?;
+    fs::create_dir_all(&local_storage)?;
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -671,5 +765,12 @@ mod tests {
         assert!(merged.starts_with("d3d11,dxgi=n;winemenubuilder.exe="));
         assert!(merged.contains("dbghelp=n,b"));
         assert!(!merged.contains("winebrowser"));
+    }
+
+    #[test]
+    fn forces_xwayland_unless_user_explicitly_sets_wayland() {
+        assert!(should_force_xwayland(true, false));
+        assert!(!should_force_xwayland(true, true));
+        assert!(!should_force_xwayland(false, false));
     }
 }

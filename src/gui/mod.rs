@@ -11,8 +11,8 @@ use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
 use crate::updater::{self, UpdateInfo};
 use crate::wine::{
-    install_bundled_webview2, kill_wineserver, resolve_local_wine_bins, resolve_wine_bins,
-    spawn_wine_utility,
+    install_bundled_webview2, kill_wineserver, reset_studio_auth_cache, resolve_local_wine_bins,
+    resolve_wine_bins, spawn_wine_utility,
 };
 use anyhow::Result;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -607,6 +607,29 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
         let data_dir = shared.paths.data_dir.clone();
         ui.on_open_data_folder(move || {
             let _ = Command::new("xdg-open").arg(&data_dir).spawn();
+        });
+    }
+
+    // Reset Auth & Publish Cache
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_reset_auth_cache(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            let cfg = shared.config.lock().unwrap().clone();
+            if let Ok(bins) = resolve_local_wine_bins(&shared.paths, &cfg) {
+                let _ = kill_wineserver(&bins, &shared.paths, &cfg);
+            }
+            match reset_studio_auth_cache(&shared.paths) {
+                Ok(n) => {
+                    let msg = format!(
+                        "Cleared {n} stale auth/temp entries — reopen Studio and sign in again to publish."
+                    );
+                    append_log(&w, &msg);
+                    show_toast(&w, &msg, false);
+                }
+                Err(e) => show_toast(&w, &format!("Reset auth cache failed: {e:#}"), true),
+            }
         });
     }
 

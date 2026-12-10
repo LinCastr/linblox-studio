@@ -48,8 +48,8 @@ impl Renderer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WineSource {
-    #[default]
     System,
+    #[default]
     Kombucha,
     Custom,
 }
@@ -156,7 +156,7 @@ impl Default for AppConfig {
             renderer: Renderer::Dxvk,
             dxvk_version: "3.2".to_string(),
             gpu_mode: "auto".to_string(),
-            wine_source: WineSource::System,
+            wine_source: WineSource::Kombucha,
             custom_wine_root: String::new(),
             channel: String::new(),
             forced_version: String::new(),
