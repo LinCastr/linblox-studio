@@ -385,6 +385,7 @@ async fn handle_export_all_scripts(
         .ok_or_else(|| "Studio did not return scripts array".to_string())?;
 
     let mut written = Vec::new();
+    let mut seen_paths = std::collections::HashSet::new();
     for item in scripts {
         let raw_path = item.get("path").and_then(|v| v.as_str()).unwrap_or("Script");
         let class_name = item.get("class_name").and_then(|v| v.as_str()).unwrap_or("Script");
@@ -400,12 +401,17 @@ async fn handle_export_all_scripts(
             .map(|seg| seg.replace(['\\', ':', '*', '?', '"', '<', '>', '|'], "_"))
             .collect();
         let mut target = output_dir.join(sanitized);
-        let fname = target
+        let base_fname = target
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("script")
             .to_string();
-        target.set_file_name(format!("{fname}{ext}"));
+        target.set_file_name(format!("{base_fname}{ext}"));
+        let mut suffix = 2usize;
+        while !seen_paths.insert(target.clone()) {
+            target.set_file_name(format!("{base_fname}_{suffix}{ext}"));
+            suffix += 1;
+        }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
         }
@@ -603,8 +609,7 @@ async fn http_get_json(http: &reqwest::Client, url: &str) -> std::result::Result
         .send()
         .await
         .map_err(|e| format!("Failed to reach Linblox Studio bridge at {url}: {e}"))?;
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    serde_json::from_str(&text).map_err(|e| format!("Invalid JSON from bridge: {e} ({text})"))
+    parse_bridge_response(resp).await
 }
 
 async fn http_post_json(
@@ -618,8 +623,23 @@ async fn http_post_json(
         .send()
         .await
         .map_err(|e| format!("Failed to reach Linblox Studio bridge at {url}: {e}"))?;
+    parse_bridge_response(resp).await
+}
+
+async fn parse_bridge_response(resp: reqwest::Response) -> std::result::Result<Value, String> {
+    let status = resp.status();
     let text = resp.text().await.map_err(|e| e.to_string())?;
-    serde_json::from_str(&text).map_err(|e| format!("Invalid JSON from bridge: {e} ({text})"))
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("Invalid JSON from bridge (HTTP {status}): {e} ({text})"))?;
+    if !status.is_success() {
+        let err_msg = parsed
+            .get("error")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or_else(|| format!("Bridge returned HTTP {status}: {text}"));
+        return Err(err_msg);
+    }
+    Ok(parsed)
 }
 
 async fn write_rpc_line(stdout: &mut tokio::io::Stdout, value: &Value) -> Result<()> {
