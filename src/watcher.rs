@@ -100,6 +100,28 @@ pub async fn watch_project_luau_dir(
                     tracing::warn!("inotify rebuild error: {e:#}");
                 }
             }
+
+            // Re-register any newly created subdirectories under src/ and drain self-triggered
+            // events (e.g. from updating `linblox.project.json`) to prevent rebuild loops.
+            for sub in ["server", "client", "shared"] {
+                let _ = add_inotify_watch_recursive(
+                    async_fd.get_ref().as_raw_fd(),
+                    &project_dir.join("src").join(sub),
+                    false,
+                );
+            }
+            loop {
+                let n = unsafe {
+                    libc::read(
+                        async_fd.get_ref().as_raw_fd(),
+                        buf.as_mut_ptr() as *mut libc::c_void,
+                        buf.len(),
+                    )
+                };
+                if n <= 0 {
+                    break;
+                }
+            }
         }
     }
 }
@@ -206,8 +228,10 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
 
+        // Wait briefly to confirm our own rebuild did not trigger an infinite self-rebuild loop.
+        tokio::time::sleep(Duration::from_millis(300)).await;
         handle.abort();
-        assert!(rev.load(Ordering::SeqCst) >= 1);
+        assert_eq!(rev.load(Ordering::SeqCst), 1);
         let snap = latest.read().unwrap().clone().expect("snapshot populated");
         assert!(snap.server_scripts.iter().any(|s| s.name == "HotReload"));
 
