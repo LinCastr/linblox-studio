@@ -966,6 +966,18 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
         });
     }
 
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_copy_logs(move || {
+            let Some(w) = ui_weak.upgrade() else { return };
+            if copy_text_to_clipboard(&w.get_logs_text()) {
+                show_toast(&w, "Logs copied to clipboard!", false);
+            } else {
+                show_toast(&w, "Clipboard tool not found (install wl-clipboard or xclip).", true);
+            }
+        });
+    }
+
     // Copy MCP JSON snippet to clipboard
     {
         let ui_weak = ui.as_weak();

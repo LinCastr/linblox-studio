@@ -23,6 +23,19 @@ Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage*
    - **Animated `TweenService` Bulkhead Door (`door`)**: Interactive sci-fi frame + sliding glass door driven by `ProximityPrompt` and `TweenService` (with optional Keycard lock integration).
    - **Custom Hotbar & Backpack Grid Inventory (`inventory`)**: Bobbing 3D world item pickups, authoritative server inventory (`InventorySync` / `InventoryUseItem` remotes), and a custom 5-slot Hotbar + `[Tab]`/`[I]` Grid Backpack UI.
 
+![Linblox Studio launcher](docs/screenshot.png)
+
+## Requirements
+
+- x86_64 Linux with a Vulkan-capable GPU and driver.
+- Wine (system package), or the patched Kombucha build that Linblox Studio downloads (default for new installs).
+- `wl-clipboard` or `xclip` for the copy buttons.
+
+## Known Limitations
+
+- The Kombucha build is 64-bit only, so the bundled WebView2 installer (32-bit) does not run on it. Embedded web views such as the in-Studio login dialog fail to load. Switch the Wine runner to system Wine if you need them.
+- Only tested on CachyOS with Hyprland and an NVIDIA GPU.
+
 ## Quick Start
 
 ### One-Line Linux Installer (Recommended)
@@ -81,3 +94,7 @@ cargo build --release
 - **Wine Prefix**: `~/.local/share/linblox-studio/prefixes/studio/`
 - **Auto-installed Studio Plugin**: `~/.local/share/linblox-studio/appdata/Roblox/Plugins/LinbloxAI.rbxmx`
 - **Cache & Logs**: `~/.cache/linblox-studio/`
+
+## License
+
+[MIT](LICENSE)

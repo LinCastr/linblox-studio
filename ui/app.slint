@@ -167,6 +167,7 @@ export component AppWindow inherits Window {
     callback save-fflags();
     callback load-studio-log();
     callback clear-logs();
+    callback copy-logs();
 
     // Callbacks — Live Workspace
     callback ws-refresh-tree();
@@ -990,6 +991,10 @@ export component AppWindow inherits Window {
                             SecondaryButton {
                                 label: "Load studio-latest.log";
                                 clicked => { root.load-studio-log(); }
+                            }
+                            SecondaryButton {
+                                label: "Copy Logs";
+                                clicked => { root.copy-logs(); }
                             }
                             SecondaryButton {
                                 label: "Clear Logs";
