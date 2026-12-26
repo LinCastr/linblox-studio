@@ -246,6 +246,39 @@ async fn download_from_mirrors(
     Err(last_err)
 }
 
+/// Downloads a GitHub release asset and moves it to `dest` only if it matches
+/// the `sha256:<hex>` digest reported by the releases API.
+pub async fn download_verified(
+    client: &reqwest::Client,
+    url: &str,
+    digest: Option<&str>,
+    dest: &Path,
+) -> Result<()> {
+    let tmp = dest.with_extension("part");
+    download_url_to_file(client, url, &tmp).await?;
+    if let Err(e) = check_sha256(&tmp, digest) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(e);
+    }
+    tokio::fs::rename(&tmp, dest).await?;
+    Ok(())
+}
+
+fn check_sha256(path: &Path, digest: Option<&str>) -> Result<()> {
+    // Releases published before GitHub added asset digests have none to compare against.
+    let Some(digest) = digest else {
+        tracing::warn!("No SHA256 digest published for {}; not verified", path.display());
+        return Ok(());
+    };
+    let mut hasher = sha2::Sha256::new();
+    std::io::copy(&mut File::open(path)?, &mut hasher)?;
+    let actual = format!("sha256:{:x}", hasher.finalize());
+    if !actual.eq_ignore_ascii_case(digest) {
+        anyhow::bail!("SHA256 mismatch for {}: expected {digest}, got {actual}", path.display());
+    }
+    Ok(())
+}
+
 pub async fn download_url_to_file(client: &reqwest::Client, url: &str, dest: &Path) -> Result<()> {
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
@@ -664,5 +697,20 @@ mod tests {
                 .join("Init.lua")
         );
         let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod sha256_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_wrong_sha256_digest() {
+        let path = std::env::temp_dir().join(format!("linblox-sha-{}", std::process::id()));
+        std::fs::write(&path, "abc").unwrap();
+        let good = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(check_sha256(&path, Some(good)).is_ok());
+        assert!(check_sha256(&path, Some("sha256:00")).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 }

@@ -1,4 +1,4 @@
-use crate::cdn::{download_url_to_file, ProgressCallback, ProgressEvent};
+use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, Renderer, WineSource};
 use crate::gpu::{detect_gpus, gpu_env_overrides, select_gpu};
 use crate::paths::{linux_to_wine_path, AppPaths};
@@ -28,6 +28,7 @@ struct GithubRelease {
 struct GithubAsset {
     name: String,
     browser_download_url: String,
+    digest: Option<String>,
 }
 
 impl WineBins {
@@ -147,9 +148,8 @@ pub async fn resolve_wine_bins(
                         fraction: 0.80,
                     });
                 }
-                let tmp = archive_path.with_extension("part");
-                download_url_to_file(client, &asset.browser_download_url, &tmp).await?;
-                tokio::fs::rename(&tmp, &archive_path).await?;
+                let url = &asset.browser_download_url;
+                download_verified(client, url, asset.digest.as_deref(), &archive_path).await?;
             }
 
             let dest_dir = paths.runners_dir.join(format!("kombucha-{}", rel.tag_name));

@@ -53,16 +53,13 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 info "Downloading Linblox Studio (${VERSION}) from GitHub..."
 curl -fL --progress-bar "${DOWNLOAD_BASE}/${ASSET_NAME}" -o "${TMP_DIR}/${ASSET_NAME}"
 
-if curl -fsSL "${DOWNLOAD_BASE}/${CHECKSUMS_NAME}" -o "${TMP_DIR}/${CHECKSUMS_NAME}" 2>/dev/null; then
-  if command -v sha256sum >/dev/null 2>&1; then
-    info "Verifying SHA256 checksum..."
-    (cd "$TMP_DIR" && grep " ${ASSET_NAME}$" "$CHECKSUMS_NAME" | sha256sum -c - >/dev/null) \
-      || err "SHA256 verification failed for ${ASSET_NAME}!"
-    ok "Checksum verified."
-  fi
-else
-  warn "SHA256SUMS not found in release; skipping checksum check."
-fi
+command -v sha256sum >/dev/null 2>&1 || err "Required tool 'sha256sum' is not installed."
+curl -fsSL "${DOWNLOAD_BASE}/${CHECKSUMS_NAME}" -o "${TMP_DIR}/${CHECKSUMS_NAME}" \
+  || err "Could not download ${CHECKSUMS_NAME}; refusing to install an unverified binary."
+info "Verifying SHA256 checksum..."
+(cd "$TMP_DIR" && grep " ${ASSET_NAME}$" "$CHECKSUMS_NAME" | sha256sum -c - >/dev/null) \
+  || err "SHA256 verification failed for ${ASSET_NAME}!"
+ok "Checksum verified."
 
 info "Installing to ${INSTALL_PATH}..."
 mkdir -p "$INSTALL_DIR"

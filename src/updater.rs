@@ -144,7 +144,7 @@ pub async fn check_for_updates() -> Result<UpdateInfo> {
     })
 }
 
-/// Downloads, verifies (SHA256 when available), and atomically replaces the current executable.
+/// Downloads, verifies (SHA256), and atomically replaces the current executable.
 pub async fn perform_self_update(
     info: &UpdateInfo,
     on_progress: Option<ProgressCallback>,
@@ -156,18 +156,21 @@ pub async fn perform_self_update(
 
     let client = build_update_client()?;
 
-    let expected_sha256 = if let Some(cs_url) = &info.checksums_url {
-        report(&on_progress, "Checking checksum", "Fetching SHA256SUMS...", 0.05);
-        match client.get(cs_url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let text = resp.text().await.unwrap_or_default();
-                find_sha256_for_asset(&text, &info.asset_name)
-            }
-            _ => None,
-        }
-    } else {
-        None
-    };
+    let cs_url = info
+        .checksums_url
+        .as_ref()
+        .context("Release has no SHA256SUMS; refusing to install an unverified binary")?;
+    report(&on_progress, "Checking checksum", "Fetching SHA256SUMS...", 0.05);
+    let checksums = client
+        .get(cs_url)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Failed to download SHA256SUMS")?
+        .text()
+        .await?;
+    let expected = find_sha256_for_asset(&checksums, &info.asset_name)
+        .with_context(|| format!("SHA256SUMS has no entry for {}", info.asset_name))?;
 
     report(
         &on_progress,
@@ -219,16 +222,14 @@ pub async fn perform_self_update(
     drop(file);
 
     let actual_sha = format!("{:x}", hasher.finalize());
-    if let Some(expected) = expected_sha256 {
-        if !actual_sha.eq_ignore_ascii_case(&expected) {
-            let _ = fs::remove_file(&tmp_download);
-            bail!(
-                "SHA256 mismatch for {}: expected {}, got {}",
-                info.asset_name,
-                expected,
-                actual_sha
-            );
-        }
+    if !actual_sha.eq_ignore_ascii_case(&expected) {
+        let _ = fs::remove_file(&tmp_download);
+        bail!(
+            "SHA256 mismatch for {}: expected {}, got {}",
+            info.asset_name,
+            expected,
+            actual_sha
+        );
     }
 
     report(&on_progress, "Installing update", "Replacing executable...", 0.9);

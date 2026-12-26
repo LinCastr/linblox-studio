@@ -1,4 +1,4 @@
-use crate::cdn::{download_url_to_file, ProgressCallback, ProgressEvent};
+use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::paths::AppPaths;
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
@@ -33,14 +33,27 @@ pub async fn ensure_dxvk_installed(
                 fraction: 0.90,
             });
         }
-        let url = format!(
-            "https://github.com/doitsujin/dxvk/releases/download/v{ver}/dxvk-{ver}.tar.gz"
-        );
-        let tmp = archive_path.with_extension("part");
-        download_url_to_file(client, &url, &tmp)
+        let api = format!("https://api.github.com/repos/doitsujin/dxvk/releases/tags/v{ver}");
+        let release: serde_json::Value = client
+            .get(api)
+            .header("User-Agent", "linblox-studio")
+            .send()
+            .await?
+            .error_for_status()
+            .with_context(|| format!("Failed to query DXVK v{ver} release"))?
+            .json()
+            .await?;
+        let name = format!("dxvk-{ver}.tar.gz");
+        let asset = release["assets"]
+            .as_array()
+            .and_then(|a| a.iter().find(|a| a["name"] == name.as_str()))
+            .with_context(|| format!("DXVK release v{ver} has no {name}"))?;
+        let url = asset["browser_download_url"]
+            .as_str()
+            .context("DXVK asset has no download URL")?;
+        download_verified(client, url, asset["digest"].as_str(), &archive_path)
             .await
             .with_context(|| format!("Failed to download DXVK v{ver}"))?;
-        tokio::fs::rename(&tmp, &archive_path).await?;
     }
 
     if let Some(cb) = &on_progress {
