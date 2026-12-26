@@ -30,7 +30,21 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
         src = safe_source,
     );
 
-    fs::write(&plugin_path, rbxmx)?;
+    fs::write(&plugin_path, &rbxmx)?;
+
+    // Studio's `PluginsDir` setting can point at the prefix's own AppData instead of the
+    // redirected one, so every Wine user that has a Local AppData gets a copy too.
+    if let Ok(users) = fs::read_dir(paths.prefix_dir.join("drive_c").join("users")) {
+        for user in users.flatten() {
+            let local = user.path().join("AppData").join("Local");
+            if user.file_name() == "Public" || user.file_name() == "Default" || !local.is_dir() {
+                continue;
+            }
+            let dir = local.join("Roblox").join("Plugins");
+            fs::create_dir_all(&dir)?;
+            fs::write(dir.join("LinbloxAI.rbxmx"), &rbxmx)?;
+        }
+    }
     Ok(plugin_path)
 }
 
@@ -49,7 +63,7 @@ local StarterPack = game:GetService("StarterPack")
 local Lighting = game:GetService("Lighting")
 local Selection = game:GetService("Selection")
 
-local BRIDGE_URL = "http://127.0.0.1:{bridge_port}"
+local BRIDGE_URL = "http://localhost:{bridge_port}" -- Studio rejects the literal 127.0.0.1
 
 local toolbar = plugin:CreateToolbar("Linblox AI")
 local toggleBtn = toolbar:CreateButton(
@@ -1155,7 +1169,7 @@ end
 -- Stream Studio LogService.MessageOut to bridge ring buffer
 local pluginAlive = true
 local pendingLogs = {{}}
-local logConn = LogService.MessageOut:Connect(function(message, msgType)
+local function queueLog(message, msgType)
 	if not pluginAlive then return end
 	local level = "output"
 	if msgType == Enum.MessageType.MessageWarning then
@@ -1169,7 +1183,15 @@ local logConn = LogService.MessageOut:Connect(function(message, msgType)
 	if #pendingLogs > 100 then
 		table.remove(pendingLogs, 1)
 	end
-end)
+end
+local logConn = LogService.MessageOut:Connect(queueLog)
+
+-- A playtest can print before this plugin loads; recover those lines from the history.
+if game:GetService("RunService"):IsRunning() then
+	for _, entry in ipairs(LogService:GetLogHistory()) do
+		queueLog(entry.message, entry.messageType)
+	end
+end
 
 plugin.Unloading:Connect(function()
 	pluginAlive = false
@@ -1236,4 +1258,25 @@ task.spawn(function()
 end)
 "##
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_into_prefix_appdata_with_localhost_bridge() {
+        let root = std::env::temp_dir().join(format!("linblox-plugin-{}", std::process::id()));
+        let mut paths = AppPaths::resolve().unwrap();
+        paths.studio_plugins_dir = root.join("appdata");
+        paths.prefix_dir = root.join("prefix");
+        let local = paths.prefix_dir.join("drive_c/users/someone/AppData/Local");
+        fs::create_dir_all(&local).unwrap();
+
+        install_studio_ai_plugin(&paths, 44871).unwrap();
+
+        let copy = fs::read_to_string(local.join("Roblox/Plugins/LinbloxAI.rbxmx")).unwrap();
+        assert!(copy.contains("http://localhost:44871"));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

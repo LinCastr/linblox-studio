@@ -449,47 +449,37 @@ async fn handle_studio_screenshot(
         .unwrap_or(0);
     let out_path = shots_dir.join(format!("studio-{ts}.png"));
 
-    // Try Hyprland window geometry first so we capture only the Roblox Studio window cleanly
-    if let Some((geometry, title)) = find_hyprland_studio_window().map(|w| (w.geometry, w.title)) {
-        let status = Command::new("grim")
-            .args(["-g", &geometry, &out_path.to_string_lossy()])
-            .status();
-        if let Ok(s) = status {
-            if s.success() && out_path.exists() {
-                return Ok(json!({
-                    "path": out_path.to_string_lossy(),
-                    "window_title": title,
-                    "geometry": geometry,
-                    "method": "hyprland+grim"
-                }));
-            }
+    // Capture the window itself, never a screen region: Studio may be on a hidden
+    // workspace, and a region grab would return whatever else the user has open.
+    let out_str = out_path.to_string_lossy().to_string();
+    let captured = |mut cmd: Command| {
+        cmd.status().map(|s| s.success()).unwrap_or(false) && out_path.exists()
+    };
+
+    // X11 / XWayland first: it stays current while the window is hidden, where `grim -T`
+    // can return an old frame.
+    if let Some(id) = find_x11_studio_window() {
+        let mut import = Command::new("import");
+        import.args(["-window", &id, &out_str]);
+        if captured(import) {
+            return Ok(json!({ "path": out_str, "method": "x11-import" }));
         }
     }
 
-    // Fallback 1: full Wayland screenshot via grim
-    if let Ok(s) = Command::new("grim").arg(&out_path).status() {
-        if s.success() && out_path.exists() {
+    // Native Wayland (Wine's Wayland driver) on Hyprland.
+    if let Some(window) = find_hyprland_studio_window() {
+        let mut grim = Command::new("grim");
+        grim.args(["-T", &window.stable_id, &out_str]);
+        if captured(grim) {
             return Ok(json!({
-                "path": out_path.to_string_lossy(),
-                "method": "grim-fullscreen"
+                "path": out_str,
+                "window_title": window.title,
+                "method": "hyprland+grim"
             }));
         }
     }
 
-    // Fallback 2: X11 ImageMagick import
-    if let Ok(s) = Command::new("import")
-        .args(["-window", "root", &out_path.to_string_lossy()])
-        .status()
-    {
-        if s.success() && out_path.exists() {
-            return Ok(json!({
-                "path": out_path.to_string_lossy(),
-                "method": "x11-import"
-            }));
-        }
-    }
-
-    Err("Could not capture screenshot (install `grim` on Wayland or ImageMagick `import` on X11).".into())
+    Err("Could not capture the Roblox Studio window (is it open? needs `grim` on Hyprland, or `xdotool` and ImageMagick `import` on X11).".into())
 }
 
 async fn handle_playtest_control(
@@ -569,7 +559,26 @@ async fn handle_playtest_control(
 struct HyprWindow {
     address: String,
     title: String,
-    geometry: String,
+    stable_id: String,
+}
+
+/// The largest X window titled like Studio, so a dialog never wins over the main window.
+fn find_x11_studio_window() -> Option<String> {
+    let xdotool = |args: &[&str]| {
+        let out = Command::new("xdotool").args(args).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    xdotool(&["search", "--name", "Roblox Studio"])?
+        .lines()
+        .max_by_key(|id| {
+            let geometry = xdotool(&["getwindowgeometry", "--shell", id]).unwrap_or_default();
+            let value = |key| {
+                let line = geometry.lines().find_map(|l| l.strip_prefix(key));
+                line.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
+            };
+            value("WIDTH=") * value("HEIGHT=")
+        })
+        .map(String::from)
 }
 
 fn find_hyprland_studio_window() -> Option<HyprWindow> {
@@ -578,29 +587,24 @@ fn find_hyprland_studio_window() -> Option<HyprWindow> {
         return None;
     }
     let clients: Value = serde_json::from_slice(&out.stdout).ok()?;
-    for c in clients.as_array()? {
-        let title = c.get("title").and_then(|v| v.as_str()).unwrap_or("");
-        let class = c.get("class").and_then(|v| v.as_str()).unwrap_or("");
-        let t_low = title.to_ascii_lowercase();
-        let c_low = class.to_ascii_lowercase();
-        if t_low.contains("roblox studio") || c_low.contains("robloxstudiobeta") {
-            let addr = c.get("address").and_then(|v| v.as_str())?.to_string();
-            let at = c.get("at")?.as_array()?;
-            let size = c.get("size")?.as_array()?;
-            let x = at.first()?.as_i64()?;
-            let y = at.get(1)?.as_i64()?;
-            let w = size.first()?.as_i64()?;
-            let h = size.get(1)?.as_i64()?;
-            if w > 0 && h > 0 {
-                return Some(HyprWindow {
-                    address: addr,
-                    title: title.to_string(),
-                    geometry: format!("{x},{y} {w}x{h}"),
-                });
-            }
-        }
-    }
-    None
+    let text = |c: &Value, key: &str| c.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // The largest match, so a small Studio dialog never wins over the main window.
+    clients
+        .as_array()?
+        .iter()
+        .filter(|c| {
+            text(c, "title").to_ascii_lowercase().contains("roblox studio")
+                || text(c, "class").to_ascii_lowercase().contains("robloxstudiobeta")
+        })
+        .max_by_key(|c| {
+            let size = c.get("size").and_then(|v| v.as_array());
+            size.map(|s| s.iter().filter_map(|v| v.as_i64()).product::<i64>())
+        })
+        .map(|c| HyprWindow {
+            address: text(c, "address"),
+            title: text(c, "title"),
+            stable_id: text(c, "stableId"),
+        })
 }
 
 async fn http_get_json(http: &reqwest::Client, url: &str) -> std::result::Result<Value, String> {
