@@ -151,6 +151,7 @@ impl BridgeState {
             Ok(Err(_)) => Err(anyhow!("Studio RPC channel closed unexpectedly")),
             Err(_) => {
                 self.inflight_responses.lock().unwrap().remove(&id);
+                self.pending_commands.lock().unwrap().retain(|c| c.id != id);
                 let (connected, _) = self.studio_connection_status();
                 if connected {
                     Err(anyhow!(
@@ -795,5 +796,20 @@ mod tests {
         let errs = state.recent_studio_logs(10, Some("error"));
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].message, "attempt to index nil");
+    }
+
+    #[tokio::test]
+    async fn timed_out_rpc_is_purged_from_pending_queue() {
+        let state = BridgeState::new(AiSettings::default(), None);
+        let err = state
+            .execute_studio_rpc(
+                "create_instance".into(),
+                json!({ "class_name": "Part" }),
+                Duration::from_millis(40),
+            )
+            .await;
+        assert!(err.is_err());
+        assert!(state.pending_commands.lock().unwrap().is_empty());
+        assert!(state.inflight_responses.lock().unwrap().is_empty());
     }
 }

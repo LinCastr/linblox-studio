@@ -728,7 +728,10 @@ pub fn rebuild_project_from_disk(project_dir: &Path) -> Result<(GameBlueprint, P
     bp.shared_modules = read_luau_dir(&project_dir.join("src/shared"), ".luau")?;
     bp.sanitize();
 
-    fs::write(&manifest_path, serde_json::to_string_pretty(&bp)?)?;
+    let updated_manifest = serde_json::to_string_pretty(&bp)?;
+    if updated_manifest != raw {
+        fs::write(&manifest_path, updated_manifest)?;
+    }
     let slug = slugify(&bp.name);
     let rbxlx_path = project_dir.join(format!("{slug}.rbxlx"));
     fs::write(&rbxlx_path, bp.to_rbxlx_xml())?;

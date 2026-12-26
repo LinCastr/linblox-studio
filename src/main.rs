@@ -27,7 +27,9 @@ use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, inject_prefab_into_project_dir, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
-use crate::wine::{kill_wineserver, resolve_local_wine_bins, spawn_wine_utility};
+use crate::wine::{
+    kill_wineserver, reset_studio_auth_cache, resolve_local_wine_bins, spawn_wine_utility,
+};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -94,6 +96,8 @@ enum Commands {
     Regedit,
     /// Terminate any running Roblox Studio / `wineserver` processes in the Studio prefix
     Kill,
+    /// Clear stale Roblox auth cookies & Temp upload cache to resolve 'Could not publish' errors
+    FixAuth,
     /// Clean cached downloads (and optionally remove installed versions with `--all`)
     Clean {
         #[arg(long)]
@@ -339,6 +343,17 @@ fn main() -> Result<()> {
             let bins = resolve_local_wine_bins(&paths, &config)?;
             kill_wineserver(&bins, &paths, &config)?;
             println!("✓ Terminated Studio Wine prefix processes.");
+            Ok(())
+        }
+        Commands::FixAuth => {
+            if let Ok(bins) = resolve_local_wine_bins(&paths, &config) {
+                let _ = kill_wineserver(&bins, &paths, &config);
+            }
+            let removed = reset_studio_auth_cache(&paths)?;
+            println!(
+                "✓ Cleared {removed} stale auth/temp entries in {}. Reopen Studio and sign in again to publish.",
+                paths.appdata_dir.display()
+            );
             Ok(())
         }
         Commands::Clean { all } => {
