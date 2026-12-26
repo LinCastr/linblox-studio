@@ -690,15 +690,6 @@ fn flatten_tree_json(
     let class_name = node.get("class_name").and_then(|v| v.as_str()).unwrap_or("");
     let path = node.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let is_script = matches!(class_name, "Script" | "LocalScript" | "ModuleScript");
-    let icon = match class_name {
-        "Workspace" => "🌐",
-        "ServerScriptService" | "ReplicatedStorage" | "StarterGui" | "StarterPlayer" | "Lighting" => "◈",
-        "Script" | "LocalScript" | "ModuleScript" => "📜",
-        "Folder" => "📁",
-        "Model" => "▣",
-        "Part" | "MeshPart" | "SpawnLocation" | "WedgePart" => "■",
-        _ => "•",
-    };
 
     let matches_filter = filter.is_empty()
         || name.to_ascii_lowercase().contains(filter)
@@ -710,7 +701,6 @@ fn flatten_tree_json(
             class_name: class_name.into(),
             path: path.into(),
             depth: if filter.is_empty() { depth } else { 0 },
-            icon: icon.into(),
             is_script,
         });
     }

@@ -28,12 +28,12 @@ Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage*
 ## Requirements
 
 - x86_64 Linux with a Vulkan-capable GPU and driver.
-- Wine (system package), or the patched Kombucha build that Linblox Studio downloads (default for new installs).
+- Wine (system package, used by default). Without it, new installs download the patched Kombucha build.
 - `wl-clipboard` or `xclip` for the copy buttons.
 
 ## Known Limitations
 
-- The Kombucha build is 64-bit only, so the bundled WebView2 installer (32-bit) does not run on it. Embedded web views such as the in-Studio login dialog fail to load. Switch the Wine runner to system Wine if you need them.
+- The WebView2 runtime does not install on Wine 11.23 or on the Kombucha build, so embedded web views such as the in-Studio login dialog may fail to load. Use the browser login.
 - Only tested on CachyOS with Hyprland and an NVIDIA GPU.
 
 ## Quick Start

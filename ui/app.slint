@@ -16,7 +16,6 @@ export struct TreeNodeItem {
     class-name: string,
     path: string,
     depth: int,
-    icon: string,
     is-script: bool,
 }
 
@@ -224,46 +223,64 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                Rectangle { height: 1px; background: Theme.border-subtle; }
-
                 // Navigation items
-                VerticalLayout {
-                    padding-top: 6px;
-                    spacing: 4px;
+                Rectangle {
+                    height: 188px;
 
-                    NavItem {
-                        icon-text: "▶";
-                        label: "Studio";
-                        active: root.active-tab == 0;
-                        clicked => { root.active-tab = 0; }
+                    Rectangle {
+                        y: 38px * (root.active-tab == 0 ? 0 : root.active-tab == 4 ? 1 : root.active-tab + 1);
+                        height: 36px;
+                        border-radius: Theme.radius-md;
+                        background: Theme.surface-alt;
+                        animate y { duration: 180ms; easing: ease-out; }
                     }
-                    NavItem {
-                        icon-text: "◫";
-                        label: "Live Workspace";
-                        active: root.active-tab == 4;
-                        clicked => {
-                            root.active-tab = 4;
-                            root.ws-refresh-tree();
-                            root.ws-refresh-output();
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        alignment: start;
+
+                        NavItem {
+                            icon: @image-url("icons/play.svg");
+                            label: "Studio";
+                            active: root.active-tab == 0;
+                            clicked => {
+                                root.active-tab = 0;
+                            }
                         }
-                    }
-                    NavItem {
-                        icon-text: "✦";
-                        label: "AI Studio";
-                        active: root.active-tab == 1;
-                        clicked => { root.active-tab = 1; }
-                    }
-                    NavItem {
-                        icon-text: "⚙";
-                        label: "Settings & Wine";
-                        active: root.active-tab == 2;
-                        clicked => { root.active-tab = 2; }
-                    }
-                    NavItem {
-                        icon-text: "⌘";
-                        label: "FFlags & Logs";
-                        active: root.active-tab == 3;
-                        clicked => { root.active-tab = 3; }
+                        NavItem {
+                            icon: @image-url("icons/workspace.svg");
+                            label: "Live Workspace";
+                            active: root.active-tab == 4;
+                            clicked => {
+                                root.active-tab = 4;
+                                root.ws-refresh-tree();
+                                root.ws-refresh-output();
+                            }
+                        }
+                        NavItem {
+                            icon: @image-url("icons/sparkle.svg");
+                            label: "AI Studio";
+                            active: root.active-tab == 1;
+                            clicked => {
+                                root.active-tab = 1;
+                            }
+                        }
+                        NavItem {
+                            icon: @image-url("icons/settings.svg");
+                            label: "Settings & Wine";
+                            active: root.active-tab == 2;
+                            clicked => {
+                                root.active-tab = 2;
+                            }
+                        }
+                        NavItem {
+                            icon: @image-url("icons/logs.svg");
+                            label: "FFlags & Logs";
+                            active: root.active-tab == 3;
+                            clicked => {
+                                root.active-tab = 3;
+                            }
+                        }
                     }
                 }
 
@@ -272,9 +289,7 @@ export component AppWindow inherits Window {
 
                 // Update banner card (shown when a newer release exists)
                 if root.update-available : Rectangle {
-                    background: Theme.accent-soft;
-                    border-width: 1px;
-                    border-color: #0EA5E966;
+                    background: Theme.surface;
                     border-radius: Theme.radius-md;
 
                     VerticalLayout {
@@ -284,7 +299,7 @@ export component AppWindow inherits Window {
                             text: "Update " + root.update-latest-tag + " ready";
                             font-size: 12px;
                             font-weight: 600;
-                            color: Theme.accent-hover;
+                            color: Theme.accent-text;
                         }
                         PrimaryButton {
                             label: "Update Now";
@@ -298,8 +313,6 @@ export component AppWindow inherits Window {
                 // Bridge status pill
                 Rectangle {
                     background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border-subtle;
                     border-radius: Theme.radius-md;
 
                     HorizontalLayout {
@@ -334,43 +347,9 @@ export component AppWindow inherits Window {
             }
         }
 
-        // Sidebar divider
-        Rectangle { width: 1px; background: Theme.border-subtle; }
-
         // ==================== MAIN CONTENT ====================
         VerticalLayout {
             horizontal-stretch: 1;
-
-            // Toast bar
-            if root.toast-visible : Rectangle {
-                background: root.toast-is-error ? Theme.danger-soft : Theme.success-soft;
-                border-width: 0px;
-
-                HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    padding-top: 10px;
-                    padding-bottom: 10px;
-                    spacing: 12px;
-
-                    Text {
-                        text: root.toast-message;
-                        font-size: 12.5px;
-                        font-weight: 500;
-                        color: root.toast-is-error ? #FCA5A5 : #A7F3D0;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-
-                    SecondaryButton {
-                        label: "Dismiss";
-                        height: 28px;
-                        min-width: 72px;
-                        clicked => { root.toast-visible = false; }
-                    }
-                }
-            }
 
             // Tab body
             ScrollView {
@@ -381,57 +360,50 @@ export component AppWindow inherits Window {
                     padding: 24px;
                     spacing: 18px;
 
-                    // Hero card
-                    Rectangle {
-                        background: @linear-gradient(135deg, #132238 0%, #101827 100%);
-                        border-width: 1px;
-                        border-color: #0EA5E944;
-                        border-radius: Theme.radius-lg;
+                    // Page header
+                    VerticalLayout {
+                        padding-bottom: 6px;
+                        spacing: 14px;
 
-                        VerticalLayout {
-                            padding: 22px;
-                            spacing: 14px;
-
-                            HorizontalLayout {
-                                spacing: 12px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-                                    Text {
-                                        text: "Roblox Studio for Linux";
-                                        font-size: 22px;
-                                        font-weight: 700;
-                                        color: Theme.text-primary;
-                                    }
-                                    Text {
-                                        text: "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio.";
-                                        font-size: 13px;
-                                        color: Theme.text-secondary;
-                                        wrap: word-wrap;
-                                    }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Text {
+                                    text: "Roblox Studio for Linux";
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio.";
+                                    font-size: 13px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
                                 }
                             }
+                        }
 
-                            HorizontalLayout {
-                                spacing: 10px;
-                                alignment: start;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
 
-                                PrimaryButton {
-                                    label: root.busy ? "Working..." : "▶  Launch Roblox Studio";
-                                    min-width: 200px;
-                                    enabled: !root.busy;
-                                    clicked => { root.launch-studio(); }
-                                }
-                                SecondaryButton {
-                                    label: "Install / Update Studio";
-                                    enabled: !root.busy;
-                                    clicked => { root.install-studio(); }
-                                }
-                                SecondaryButton {
-                                    label: "Open .rbxl / .rbxlx";
-                                    enabled: !root.busy;
-                                    clicked => { root.open-place-file(); }
-                                }
+                            PrimaryButton {
+                                label: root.busy ? "Working..." : "Launch Roblox Studio";
+                                min-width: 200px;
+                                enabled: !root.busy;
+                                clicked => { root.launch-studio(); }
+                            }
+                            SecondaryButton {
+                                label: "Install / Update Studio";
+                                enabled: !root.busy;
+                                clicked => { root.install-studio(); }
+                            }
+                            SecondaryButton {
+                                label: "Open .rbxl / .rbxlx";
+                                enabled: !root.busy;
+                                clicked => { root.open-place-file(); }
                             }
                         }
                     }
@@ -441,14 +413,14 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "INSTALLED STUDIO BUILD";
+                            label: "Installed Studio build";
                             value: root.installed-version;
                             subvalue: root.installed-guid;
                             dot-color: root.studio-installed ? Theme.success : Theme.warning;
                         }
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "LIVE ROBLOX CDN";
+                            label: "Live Roblox CDN";
                             value: root.live-cdn-version;
                             subvalue: root.live-cdn-guid;
                             dot-color: Theme.accent;
@@ -459,14 +431,14 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "ACTIVE GPU & RENDERER";
+                            label: "Active GPU and renderer";
                             value: root.gpu-summary;
                             subvalue: root.gpu-sub;
-                            dot-color: Theme.accent-hover;
+                            dot-color: Theme.accent;
                         }
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "WINE & DESKTOP OAUTH";
+                            label: "Wine and desktop OAuth";
                             value: root.wine-summary;
                             subvalue: "Desktop/OAuth: " + root.desktop-status;
                             dot-color: root.desktop-registered ? Theme.success : Theme.warning;
@@ -596,7 +568,7 @@ export component AppWindow inherits Window {
                             alignment: start;
 
                             PrimaryButton {
-                                label: "✦  Generate & Open in Studio";
+                                label: "Generate & Open in Studio";
                                 min-width: 210px;
                                 enabled: !root.busy;
                                 clicked => { root.generate-game(true); }
@@ -659,8 +631,6 @@ export component AppWindow inherits Window {
 
                         for proj in root.local-projects : Rectangle {
                             background: Theme.surface-alt;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
                             border-radius: Theme.radius-md;
 
                             HorizontalLayout {
@@ -1012,8 +982,6 @@ export component AppWindow inherits Window {
                     // Top toolbar
                     Rectangle {
                         background: Theme.surface;
-                        border-width: 1px;
-                        border-color: Theme.border-subtle;
                         border-radius: Theme.radius-md;
 
                         HorizontalLayout {
@@ -1038,11 +1006,11 @@ export component AppWindow inherits Window {
 
                             Rectangle { width: 8px; }
 
-                            SecondaryButton { label: "↻ Refresh"; height: 30px; min-width: 82px; clicked => { root.ws-refresh-tree(); root.ws-refresh-output(); } }
-                            PrimaryButton { label: "▶ Play"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("start_play"); } }
-                            DangerButton { label: "■ Stop"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("stop"); } }
-                            SecondaryButton { label: "↶ Undo"; height: 30px; min-width: 72px; clicked => { root.ws-undo(); } }
-                            SecondaryButton { label: "↷ Redo"; height: 30px; min-width: 72px; clicked => { root.ws-redo(); } }
+                            SecondaryButton { label: "Refresh"; height: 30px; min-width: 82px; clicked => { root.ws-refresh-tree(); root.ws-refresh-output(); } }
+                            PrimaryButton { label: "Play"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("start_play"); } }
+                            DangerButton { label: "Stop"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("stop"); } }
+                            SecondaryButton { label: "Undo"; height: 30px; min-width: 72px; clicked => { root.ws-undo(); } }
+                            SecondaryButton { label: "Redo"; height: 30px; min-width: 72px; clicked => { root.ws-redo(); } }
                         }
                     }
 
@@ -1055,8 +1023,6 @@ export component AppWindow inherits Window {
                         Rectangle {
                             width: 280px;
                             background: Theme.surface;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
                             border-radius: Theme.radius-md;
 
                             VerticalLayout {
@@ -1066,7 +1032,7 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Text {
-                                        text: "EXPLORER";
+                                        text: "Explorer";
                                         font-size: 11px;
                                         font-weight: 700;
                                         color: Theme.text-secondary;
@@ -1102,19 +1068,21 @@ export component AppWindow inherits Window {
                                         for node in root.ws-tree : Rectangle {
                                             height: 28px;
                                             border-radius: Theme.radius-sm;
-                                            background: node.path == root.ws-selected-path ? Theme.accent-soft : (row-touch.has-hover ? Theme.surface-alt : transparent);
+                                            background: node.path == root.ws-selected-path ? Theme.surface-hover : (row-touch.has-hover ? Theme.surface-alt : transparent);
 
                                             HorizontalLayout {
                                                 padding-left: 8px + node.depth * 14px;
                                                 padding-right: 8px;
                                                 spacing: 6px;
 
-                                                Text {
-                                                    text: node.icon;
-                                                    font-size: 12px;
-                                                    color: node.is-script ? Theme.accent-hover : Theme.text-secondary;
-                                                    vertical-alignment: center;
-                                                    width: 16px;
+                                                Image {
+                                                    source: node.is-script ? @image-url("icons/script.svg")
+                                                        : node.class-name == "Folder" ? @image-url("icons/folder.svg")
+                                                        : @image-url("icons/cube.svg");
+                                                    width: 14px;
+                                                    height: 14px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: node.is-script ? Theme.accent-text : Theme.text-muted;
                                                 }
                                                 Text {
                                                     text: node.name;
@@ -1147,8 +1115,6 @@ export component AppWindow inherits Window {
                         Rectangle {
                             horizontal-stretch: 1;
                             background: Theme.surface;
-                            border-width: 1px;
-                            border-color: Theme.border-subtle;
                             border-radius: Theme.radius-md;
 
                             VerticalLayout {
@@ -1170,7 +1136,7 @@ export component AppWindow inherits Window {
                                         if root.ws-selected-class != "" : Text {
                                             text: root.ws-selected-class;
                                             font-size: 11px;
-                                            color: Theme.accent-hover;
+                                            color: Theme.accent-text;
                                         }
                                     }
                                     if root.ws-selected-is-script : PrimaryButton {
@@ -1310,7 +1276,7 @@ export component AppWindow inherits Window {
                 background: Theme.sidebar-bg;
 
                 VerticalLayout {
-                    Rectangle { height: 1px; background: Theme.border-subtle; }
+                    Rectangle { height: 1px; background: Theme.separator; }
 
                     HorizontalLayout {
                         padding-left: 20px;
@@ -1322,7 +1288,7 @@ export component AppWindow inherits Window {
                             text: root.progress-stage;
                             font-size: 12px;
                             font-weight: 600;
-                            color: root.busy ? Theme.accent-hover : Theme.text-primary;
+                            color: root.busy ? Theme.accent-text : Theme.text-primary;
                             vertical-alignment: center;
                         }
 
@@ -1356,5 +1322,44 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // Toast floats over the page so content never jumps
+    if root.toast-visible : Rectangle {
+        x: root.width - self.width - 20px;
+        y: root.height - self.height - 62px;
+        width: min(440px, root.width - 280px);
+        height: toast-row.preferred-height;
+        border-radius: Theme.radius-lg;
+        background: root.toast-is-error ? Theme.danger-soft : Theme.surface-alt;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #000000aa;
+
+        toast-row := HorizontalLayout {
+            padding: 10px;
+            padding-left: 16px;
+            spacing: 12px;
+
+            Text {
+                text: root.toast-message;
+                font-size: 13px;
+                color: root.toast-is-error ? Theme.danger-text : Theme.text-primary;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            SecondaryButton {
+                label: "Dismiss";
+                height: 30px;
+                clicked => { root.toast-visible = false; }
+            }
+        }
+    }
+
+    // Success messages leave on their own; errors stay until dismissed
+    Timer {
+        interval: 5s;
+        running: root.toast-visible && !root.toast-is-error;
+        triggered => { root.toast-visible = false; }
     }
 }

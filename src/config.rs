@@ -158,7 +158,12 @@ impl Default for AppConfig {
             renderer: Renderer::Dxvk,
             dxvk_version: "3.2".to_string(),
             gpu_mode: "auto".to_string(),
-            wine_source: WineSource::Kombucha,
+            // Prefer system Wine: the Kombucha build is 64-bit only and cannot run 32-bit installers.
+            wine_source: if crate::wine::WineBins::from_system().is_ok() {
+                WineSource::System
+            } else {
+                WineSource::Kombucha
+            },
             custom_wine_root: String::new(),
             channel: String::new(),
             forced_version: String::new(),

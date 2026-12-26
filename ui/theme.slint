@@ -1,38 +1,35 @@
 export global Theme {
-    // Surfaces
-    out property <color> bg: #0B0F17;
-    out property <color> sidebar-bg: #0E1420;
-    out property <color> surface: #131B2A;
-    out property <color> surface-alt: #182235;
-    out property <color> surface-hover: #1E2B42;
-    out property <color> input-bg: #0D131F;
-
-    // Borders
-    out property <color> border: #223047;
-    out property <color> border-subtle: #1A2538;
+    // Neutral surfaces, separated by tone instead of borders
+    out property <color> bg: #121212;
+    out property <color> sidebar-bg: #0c0c0c;
+    out property <color> surface: #1a1a1a;
+    out property <color> surface-alt: #262626;
+    out property <color> surface-hover: #323232;
+    out property <color> surface-pressed: #1f1f1f;
+    out property <color> separator: #262626;
 
     // Text
-    out property <color> text-primary: #F1F5F9;
-    out property <color> text-secondary: #94A3B8;
-    out property <color> text-muted: #64748B;
+    out property <color> text-primary: #ececec;
+    out property <color> text-secondary: #b4b4b4;
+    out property <color> text-muted: #8f8f8f;
 
-    // Accents
-    out property <color> accent: #0EA5E9;
-    out property <color> accent-hover: #38BDF8;
-    out property <color> accent-pressed: #0284C7;
-    out property <color> accent-soft: #0EA5E924;
+    // Single accent, taken from the app icon
+    out property <color> accent: #0f8a55;
+    out property <color> accent-hover: #12a062;
+    out property <color> accent-pressed: #0b6e44;
+    out property <color> accent-text: #4fc98e;
+    out property <color> on-accent: #ffffff;
 
     // Status
-    out property <color> success: #10B981;
-    out property <color> success-soft: #10B98122;
-    out property <color> warning: #F59E0B;
-    out property <color> warning-soft: #F59E0B22;
-    out property <color> danger: #EF4444;
-    out property <color> danger-hover: #F87171;
-    out property <color> danger-soft: #EF444424;
+    out property <color> success: #4fc98e;
+    out property <color> warning: #e0a030;
+    out property <color> danger: #e5534b;
+    out property <color> danger-text: #ff9a94;
+    out property <color> danger-soft: #3a201f;
+    out property <color> danger-hover: #4a2624;
 
     // Radii
     out property <length> radius-sm: 6px;
-    out property <length> radius-md: 10px;
-    out property <length> radius-lg: 14px;
+    out property <length> radius-md: 8px;
+    out property <length> radius-lg: 10px;
 }
