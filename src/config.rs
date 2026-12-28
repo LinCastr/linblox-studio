@@ -152,6 +152,8 @@ pub struct AppConfig {
     pub debug_logs: bool,
     pub auto_check_updates: bool,
     pub wine_wayland: bool,
+    /// Hide the cursor while the right button turns Studio's camera, which XWayland requires.
+    pub xwayland_camera_fix: bool,
     /// Tile Studio when it opens on Hyprland, so it does not cover the browser used to log in.
     pub hyprland_tile_studio: bool,
     /// Close the browser's authorization tab on Hyprland once Studio has received the login.
@@ -181,6 +183,7 @@ impl Default for AppConfig {
             debug_logs: false,
             auto_check_updates: true,
             wine_wayland: false,
+            xwayland_camera_fix: true,
             hyprland_tile_studio: true,
             hyprland_close_login_tab: true,
             studio_dark_theme: true,

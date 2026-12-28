@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
-const STUDIO_WINDOW_CLASS: &str = "robloxstudiobeta";
+pub const STUDIO_WINDOW_CLASS: &str = "robloxstudiobeta";
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const MCP_INSTRUCTIONS: &str = concat!(

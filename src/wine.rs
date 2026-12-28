@@ -705,6 +705,9 @@ pub fn spawn_studio_process(
     cmd.stdout(Stdio::from(log_file));
     cmd.stderr(Stdio::from(log_err));
 
+    if config.xwayland_camera_fix && !config.wine_wayland && !is_auth_callback {
+        crate::camera::keep_turning_in_background();
+    }
     if config.hyprland_tile_studio && !is_auth_callback {
         crate::hyprland::tile_studio_in_background();
     }

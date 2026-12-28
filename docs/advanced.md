@@ -58,6 +58,10 @@ cargo build --release
 ./target/release/linblox-studio desktop-install
 ```
 
+## Camera on Wayland
+
+Studio turns the camera by holding the mouse in place while you drag with the right button. XWayland only allows that while the cursor is hidden, so Linblox Studio hides it during the drag and shows it again when you release the button. To turn this off, add `xwayland_camera_fix = false` at the top of `~/.config/linblox-studio/config.toml`.
+
 ## Hyprland
 
 Studio is placed in the tiling layout when it opens, because Hyprland would float it over your other windows. You can float it again at any time. To turn this off, add `hyprland_tile_studio = false` at the top of `~/.config/linblox-studio/config.toml`.

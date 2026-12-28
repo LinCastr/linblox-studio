@@ -1,6 +1,7 @@
 mod ai;
 mod bootstrap;
 mod bridge;
+mod camera;
 mod cdn;
 mod config;
 mod desktop;
