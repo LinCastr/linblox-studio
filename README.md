@@ -1,99 +1,76 @@
-# Linblox Studio (`linblox-studio`)
+# Linblox Studio
 
-Native Linux compatibility bootstrapper, Wine/DXVK manager, portable **AppImage**, and **AI Game Studio** for creating Roblox experiences directly on Linux.
+**Make Roblox games on Linux.** Linblox Studio installs Roblox Studio, keeps it up to date and runs it through Wine. It can also connect Studio to AI assistants and to code files on your disk.
 
-## Key Capabilities
-
-1. **Automated Roblox Studio CDN Deployment (`src/cdn.rs`)**
-   - Fetches live `WindowsStudio64` deployments from `clientsettingscdn.roblox.com`.
-   - Dynamically extracts Roblox's embedded JSON package directory map from `RobloxStudioInstaller.exe` (with a verified 34-package fallback map) so Linux's case-sensitive filesystem receives exact directory structures (`ExtraContent/LuaPackages`, `PlatformContent/pc/...`).
-   - Downloads archives across 6 concurrent streams with mirror fallback, MD5 checksum verification, cross-update caching, and Windows `\` zip entry normalization.
-2. **DXVK Vulkan Translation & Hybrid GPU Offload (`src/dxvk.rs`, `src/gpu.rs`)**
-   - Automatically installs 64-bit DXVK (`v3.2`) into Studio's executable folder.
-   - Detects multi-GPU laptops via `/sys/class/drm` + `lspci` (e.g., Intel UHD + NVIDIA RTX) and configures PRIME render offload (`__NV_PRIME_RENDER_OFFLOAD=1`, `__GLX_VENDOR_LIBRARY_NAME=nvidia`, `DRI_PRIME`) automatically.
-3. **64-bit Wine Prefix & Browser OAuth Login (`src/wine.rs`, `src/desktop.rs`)**
-   - Supports **System Wine**, auto-downloaded **Kombucha** (Studio-patched Wine), or custom Wine/Proton roots.
-   - AppImage-aware (`$APPIMAGE`) `.desktop` + `xdg-mime` registration for `roblox-studio://`, `roblox-studio-auth://`, `.rbxl`, `.rbxlx`, `.rbxm`, and `.rbxmx`, routing browser OAuth login callbacks directly into your running Studio session.
-4. **AI Game Creation Suite & Live Studio Companion Plugin (`src/ai.rs`, `src/rbxlx.rs`, `src/plugin.rs`, `src/bridge.rs`)**
-   - **Multi-Provider AI**: Local **Ollama** (`llama3:latest` — zero API key), **Google Gemini API**, **OpenAI-Compatible APIs** (OpenAI, OpenRouter, Groq, LM Studio), and **Instant Procedural Game Architect** (offline playable Obby, Tycoon, Survival Arena, and Speed Simulator builders).
-   - **Direct `.rbxlx` Place & Linux Luau Project Compiler**: Generates complete Roblox XML v4 `.rbxlx` places alongside editable Linux Luau source trees (`linblox.project.json`, `src/server/*.server.luau`, `src/client/*.client.luau`, `src/shared/*.luau`, and `AGENTS.md` for AI coding agents like Antigravity, Claude Code, or Cursor).
-   - **In-Studio Companion Plugin (`LinbloxAI.rbxmx`) & Local HTTP Bridge (`127.0.0.1:44871`)**: Auto-installed into `%LOCALAPPDATA%\Roblox\Plugins\`. Adds a **Linblox AI** DockWidget directly inside Roblox Studio to prompt new 3D scenes/scripts with `ChangeHistoryService` Undo (`Ctrl+Z`), one-click spawn procedural 3D prefabs, continuously hot-reload saved `src/**/*.luau` files via Linux kernel `inotify` (`src/watcher.rs`), or export Studio scripts back to Linux.
-5. **3D Procedural Prefab Library (`src/prefabs.rs`)**
-   - **Drivable `HingeConstraint` Buggy (`vehicle`)**: Articulated 4-wheel cylindrical physics vehicle rigged with `HingeConstraint` motors, `WeldConstraint` chassis assembly, and `VehicleSeat` differential steering.
-   - **Animated `TweenService` Bulkhead Door (`door`)**: Interactive sci-fi frame + sliding glass door driven by `ProximityPrompt` and `TweenService` (with optional Keycard lock integration).
-   - **Custom Hotbar & Backpack Grid Inventory (`inventory`)**: Bobbing 3D world item pickups, authoritative server inventory (`InventorySync` / `InventoryUseItem` remotes), and a custom 5-slot Hotbar + `[Tab]`/`[I]` Grid Backpack UI.
+> **Unofficial project.** Linblox Studio is not affiliated with, endorsed by, or sponsored by Roblox Corporation. "Roblox" and "Roblox Studio" are trademarks of Roblox Corporation. Roblox does not officially support Linux. This tool downloads the current LIVE Studio build directly from Roblox's servers and does not redistribute it.
 
 ![Linblox Studio launcher](docs/screenshot.png)
 
-## Requirements
+## Install
 
-- x86_64 Linux with a Vulkan-capable GPU and driver.
-- Wine (system package, used by default). Without it, new installs download the patched Kombucha build.
-- `wl-clipboard` or `xclip` for the copy buttons.
+You need a 64-bit (x86_64) Linux system, a graphics card with Vulkan drivers and about 6 GB of free space. A version of Wine made for Roblox Studio is downloaded for you.
 
-## Known Limitations
+### Option 1: one command
 
-- The WebView2 runtime does not install on Wine 11.23 or on the Kombucha build, so embedded web views such as the in-Studio login dialog may fail to load. Use the browser login.
-- Only tested on CachyOS with Hyprland and an NVIDIA GPU.
-
-## Quick Start
-
-### One-Line Linux Installer (Recommended)
-Installs the native `x86_64` binary to `~/.local/bin/linblox-studio`, verifies `SHA256SUMS`, and registers the desktop launcher, icon, `.rbxl`/`.rbxlx` MIME types, and `roblox-studio-auth://` OAuth handler automatically:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/scripts/install.sh | bash
 ```
-To update later, click **Update Now** inside the Slint UI or run:
-```bash
-linblox-studio update
-```
-To uninstall cleanly (preserving projects and Wine prefix):
+
+This checks the download, installs the app for your user only and adds **Linblox Studio** to your app menu.
+
+### Option 2: AppImage
+
+1. Download [Linblox-Studio-x86_64.AppImage](https://github.com/LinCastr/linblox-studio/releases/latest/download/Linblox-Studio-x86_64.AppImage).
+2. Move it to a folder where it can stay and allow it to run: `chmod +x Linblox-Studio-x86_64.AppImage`
+3. Open it and press **Launch Roblox Studio**. This also adds it to your app menu and lets the browser login return to Studio.
+
+## Use
+
+1. Open **Linblox Studio** from your app menu. The first time, a small window shows the progress while Roblox Studio is downloaded and Wine is set up. This can take several minutes.
+2. In Roblox Studio, choose to log in **with your browser**.
+3. Create or open a game as usual.
+
+Clicking the icon always opens Roblox Studio directly. For graphics, Wine and AI settings, right-click the icon and choose **Open Linblox Studio Settings & AI Creator**.
+
+### Connect an AI assistant (optional)
+
+Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. They can change your game, so save a copy first. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.
+
+## If something goes wrong
+
+| Problem | Try this |
+| --- | --- |
+| The login window inside Studio is blank | Log in with your browser. The embedded window doesn't work on every Wine version. |
+| The browser login doesn't return to Studio | **Settings & Wine → Register Desktop & OAuth** |
+| "Could not publish" | **Settings & Wine → Reset Auth & Publish Cache**, then log in again |
+| Studio is stuck or won't reopen | **Settings & Wine → Kill Wineserver**. Save your work first: this closes Studio. |
+| Flickering or a black window | **Settings & Wine**: choose **Patched Studio Wine**. If it continues, try another renderer or graphics card |
+
+Still broken? [Report it](https://github.com/LinCastr/linblox-studio/issues/new/choose) and include your logs from **FFlags & Logs → Load studio-latest.log → Copy Logs**. **Copy Logs** removes login data, e-mails and your user name, but read the text before posting it.
+
+## Known limitations
+
+- Only tested on CachyOS with Hyprland and an NVIDIA graphics card. Reports from other systems are welcome.
+- The WebView2 runtime doesn't install on Wine 11.23 or on the Kombucha build, so web pages inside Studio may not load.
+- A Roblox update can break Studio on Linux until Linblox Studio or Wine is fixed.
+- If Studio shows a notice when an older place opens, close it first: it blocks Play, including the AI's Play command.
+- It runs Roblox Studio only, not the Roblox player.
+
+## Update or uninstall
+
+You get a notification when a new version is out. Press **Update Now** in the settings window, or run `linblox-studio update`.
+
+To uninstall and keep your projects, settings and Wine data:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/scripts/install.sh | bash -s -- --uninstall
 ```
 
-### Run the Portable AppImage
-```bash
-./scripts/build-appimage.sh
-./dist/Linblox-Studio-x86_64.AppImage
-```
+## More
 
-### Build & Run from Source
-```bash
-cargo build --release
-
-# Open the Slint Studio & AI Game Creator GUI
-./target/release/linblox-studio
-
-# Generate a playable Roblox game with AI and immediately open it inside Roblox Studio!
-./target/release/linblox-studio ai new "Neon cyber obby with spinning lasers, checkpoints, and coins" --launch
-
-# Rebuild a .rbxlx place after editing src/**/*.luau on Linux
-./target/release/linblox-studio ai build ~/Documents/LinbloxProjects/neon-cyber-obby
-
-# Watch src/**/*.luau via Linux inotify and auto-push saves into Roblox Studio
-./target/release/linblox-studio ai watch ~/Documents/LinbloxProjects/neon-cyber-obby
-
-# Generate or inject 3D procedural prefabs (vehicle | door | inventory | showcase)
-./target/release/linblox-studio ai prefab showcase
-
-# Run the native MCP server over stdio for AI coding agents (Claude Code, Cursor, Antigravity)
-./target/release/linblox-studio mcp
-
-# Print ready-to-paste MCP client JSON config
-./target/release/linblox-studio mcp-config
-
-# Register desktop launcher & browser OAuth login handler
-./target/release/linblox-studio desktop-install
-```
-
-## XDG Paths
-- **Config**: `~/.config/linblox-studio/config.toml`
-- **AI Projects**: `~/Documents/LinbloxProjects/` (localized XDG Documents folder)
-- **Studio Versions**: `~/.local/share/linblox-studio/versions/`
-- **Wine Prefix**: `~/.local/share/linblox-studio/prefixes/studio/`
-- **Auto-installed Studio Plugin**: `~/.local/share/linblox-studio/appdata/Roblox/Plugins/LinbloxAI.rbxmx`
-- **Cache & Logs**: `~/.cache/linblox-studio/`
+- [Advanced guide](docs/advanced.md): how it works, terminal commands, building from source and file locations
+- [Reporting a security problem](SECURITY.md)
+- [Releases](https://github.com/LinCastr/linblox-studio/releases)
 
 ## License
 

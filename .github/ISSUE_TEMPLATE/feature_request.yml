@@ -1,0 +1,11 @@
+name: Suggest an idea
+description: Something Linblox Studio could do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Describe the need first, then your idea. Features that modify Roblox files or go against Roblox's Terms of Use can't be accepted.
+    validations:
+      required: true

@@ -1,10 +1,10 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, InstallState};
 use crate::paths::AppPaths;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{stream, StreamExt};
 use md5::{Digest, Md5};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -52,19 +52,13 @@ pub struct ManifestPackage {
 }
 
 /// Queries Roblox's live ClientSettings CDN for the active WindowsStudio64 version & GUID.
-pub async fn fetch_latest_version(
-    client: &reqwest::Client,
-    channel: &str,
-) -> Result<ClientVersionResponse> {
-    let clean_channel = channel.trim();
-    let url = if clean_channel.is_empty() || clean_channel.eq_ignore_ascii_case("LIVE") {
-        CLIENT_VERSION_BASE.to_string()
-    } else {
-        format!("{CLIENT_VERSION_BASE}/channel/{clean_channel}")
-    };
+///
+/// Always LIVE: Roblox's terms disallow pinning older builds or using channels the account is not authorized for.
+pub async fn fetch_latest_version(client: &reqwest::Client) -> Result<ClientVersionResponse> {
+    let url = CLIENT_VERSION_BASE;
 
     let resp = client
-        .get(&url)
+        .get(url)
         .send()
         .await
         .with_context(|| format!("Failed to reach {url}"))?
@@ -75,6 +69,33 @@ pub async fn fetch_latest_version(
         .context("Invalid JSON from clientsettingscdn.roblox.com")?;
 
     Ok(resp)
+}
+
+/// Picks the build to run. When Roblox's version server can't be reached, an installed Studio still opens.
+fn choose_build(
+    latest: Result<ClientVersionResponse>,
+    installed: Option<(String, String)>,
+) -> Result<(String, String)> {
+    match (latest, installed) {
+        (Ok(info), _) => Ok((info.client_version_upload, info.version)),
+        (Err(e), Some(build)) => {
+            tracing::warn!("Could not check for Studio updates ({e:#}); opening the installed build");
+            Ok(build)
+        }
+        (Err(e), None) => Err(e),
+    }
+}
+
+/// Puts a completely extracted build in place, so an interrupted install never looks finished.
+fn activate_build(staging: &Path, version_dir: &Path) -> Result<()> {
+    if !staging.join("RobloxStudioBeta.exe").exists() {
+        bail!("Installation finished but RobloxStudioBeta.exe was not found in {}", staging.display());
+    }
+    if version_dir.exists() {
+        fs::remove_dir_all(version_dir)?;
+    }
+    fs::rename(staging, version_dir)
+        .with_context(|| format!("Could not move the new Studio build to {}", version_dir.display()))
 }
 
 /// Parses `<guid>-rbxPkgManifest.txt` (`v0` format).
@@ -363,7 +384,7 @@ pub fn extract_roblox_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
 }
 
 /// Resolves each path component against existing case-variant directories in `base` so
-/// Windows archives/overlays with inconsistent directory casing merge cleanly on ext4/btrfs.
+/// Windows archives with inconsistent directory casing merge cleanly on ext4/btrfs.
 pub fn resolve_case_insensitive_dest(base: &Path, rel: &Path) -> PathBuf {
     let mut cur = base.to_path_buf();
     for comp in rel.components() {
@@ -391,8 +412,8 @@ pub fn resolve_case_insensitive_dest(base: &Path, rel: &Path) -> PathBuf {
     cur
 }
 
-/// Resolves target version, downloads & verifies all Studio packages in parallel, extracts them,
-/// writes `AppSettings.xml` + `ClientSettings/ClientAppSettings.json`, and copies user overlays.
+/// Resolves the current LIVE version, downloads & verifies all Studio packages in parallel, extracts them,
+/// and writes `AppSettings.xml` + `ClientSettings/ClientAppSettings.json`.
 pub async fn ensure_studio_deployment(
     client: &reqwest::Client,
     paths: &AppPaths,
@@ -412,13 +433,12 @@ pub async fn ensure_studio_deployment(
 
     emit("Checking Updates", "Querying Roblox Studio CDN...", 0.02);
 
-    let (guid, version_str) = if !config.forced_version.trim().is_empty() {
-        let forced = config.forced_version.trim().to_string();
-        (forced.clone(), forced)
-    } else {
-        let info = fetch_latest_version(client, &config.channel).await?;
-        (info.client_version_upload, info.version)
-    };
+    let state = InstallState::load(paths);
+    let installed = state
+        .installed_guid
+        .filter(|guid| !force_reinstall && paths.studio_exe(guid).exists())
+        .map(|guid| (guid, state.installed_version.unwrap_or_else(|| "installed".into())));
+    let (guid, version_str) = choose_build(fetch_latest_version(client).await, installed)?;
 
     let version_dir = paths.version_dir(&guid);
     let studio_exe = paths.studio_exe(&guid);
@@ -426,11 +446,10 @@ pub async fn ensure_studio_deployment(
     if !force_reinstall && studio_exe.exists() {
         emit(
             "Configuring Studio",
-            &format!("Studio {version_str} ({guid}) already installed; updating FFlags & overlays"),
+            &format!("Studio {version_str} ({guid}) already installed; updating FFlags"),
             0.85,
         );
         write_app_settings(&version_dir)?;
-        copy_dir_recursive(&paths.overlays_dir, &version_dir)?;
         write_fflags(&version_dir, Some(&paths.appdata_dir), config)?;
         return Ok((guid, version_str));
     }
@@ -469,9 +488,11 @@ pub async fn ensure_studio_deployment(
     packages.retain(|p| p.name != "RobloxStudioInstaller.exe");
     packages.sort_by_key(|p| p.name == "RobloxStudio.zip");
 
-    // Clean up older version folders before unpacking new deployment.
-    cleanup_old_versions(&paths.versions_dir, &guid)?;
-    fs::create_dir_all(&version_dir)?;
+    let staging_dir = paths.versions_dir.join(format!("{guid}.partial"));
+    if staging_dir.exists() {
+        fs::remove_dir_all(&staging_dir)?;
+    }
+    fs::create_dir_all(&staging_dir)?;
 
     let total = packages.len().max(1);
     let completed_dl = Arc::new(AtomicUsize::new(0));
@@ -548,9 +569,9 @@ pub async fn ensure_studio_deployment(
         };
 
         let target_dir = if sub_dir.is_empty() {
-            version_dir.clone()
+            staging_dir.clone()
         } else {
-            version_dir.join(sub_dir)
+            staging_dir.join(sub_dir)
         };
 
         let frac = 0.60 + 0.25 * ((idx + 1) as f64 / total as f64);
@@ -567,16 +588,13 @@ pub async fn ensure_studio_deployment(
     }
 
     emit("Configuring Studio", "Writing AppSettings.xml and Fast Flags...", 0.87);
-    write_app_settings(&version_dir)?;
-    copy_dir_recursive(&paths.overlays_dir, &version_dir)?;
-    write_fflags(&version_dir, Some(&paths.appdata_dir), config)?;
-
-    if !studio_exe.exists() {
-        bail!(
-            "Installation finished but RobloxStudioBeta.exe was not found in {}",
-            version_dir.display()
-        );
-    }
+    write_app_settings(&staging_dir)?;
+    write_fflags(&staging_dir, Some(&paths.appdata_dir), config)?;
+    activate_build(&staging_dir, &version_dir)?;
+    // The previous build stays usable until the new one is in place.
+    cleanup_old_versions(&paths.versions_dir, &guid)?;
+    let current: HashSet<&str> = packages.iter().map(|p| p.md5.as_str()).collect();
+    remove_old_downloads(&paths.downloads_dir, &guid, &current);
 
     Ok((guid, version_str))
 }
@@ -609,6 +627,17 @@ pub fn write_fflags(
     Ok(())
 }
 
+/// Deletes packages of earlier Studio builds; each build leaves more than half a gigabyte behind.
+fn remove_old_downloads(downloads_dir: &Path, guid: &str, current: &HashSet<&str>) {
+    let Ok(entries) = fs::read_dir(downloads_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(guid) && !current.contains(name.as_str()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn cleanup_old_versions(versions_dir: &Path, keep_guid: &str) -> Result<()> {
     let Ok(entries) = fs::read_dir(versions_dir) else {
         return Ok(());
@@ -622,30 +651,59 @@ fn cleanup_old_versions(versions_dir: &Path, keep_guid: &str) -> Result<()> {
     Ok(())
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
-    if !src.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
-        if ty.is_dir() {
-            fs::create_dir_all(&dest_path)?;
-            copy_dir_recursive(&entry.path(), &dest_path)?;
-        } else {
-            if let Some(parent) = dest_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(entry.path(), dest_path)?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_studio_still_opens_when_the_version_server_is_down() {
+        let down = || Err(anyhow::anyhow!("dns error"));
+        let installed = Some(("version-a".to_string(), "0.1".to_string()));
+        assert_eq!(choose_build(down(), installed.clone()).unwrap(), installed.clone().unwrap());
+        assert!(choose_build(down(), None).unwrap_err().to_string().contains("dns error"));
+
+        let live: ClientVersionResponse =
+            serde_json::from_str(r#"{"version":"0.2","clientVersionUpload":"version-b"}"#).unwrap();
+        assert_eq!(choose_build(Ok(live), installed).unwrap().0, "version-b");
+    }
+
+    #[test]
+    fn old_downloads_are_removed_after_an_update() {
+        let dir = std::env::temp_dir().join(format!("linblox-downloads-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["aaa", "bbb", "version-new-rbxPkgManifest.txt", "version-old-rbxPkgManifest.txt"] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        remove_old_downloads(&dir, "version-new", &HashSet::from(["aaa"]));
+        let mut left: Vec<_> =
+            fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, ["aaa", "version-new-rbxPkgManifest.txt"]);
+    }
+
+    #[test]
+    fn a_build_becomes_visible_only_when_complete() {
+        let root = std::env::temp_dir().join(format!("linblox-activate-{}", std::process::id()));
+        let (staging, live) = (root.join("version-b.partial"), root.join("version-b"));
+        fs::create_dir_all(&staging).unwrap();
+        fs::create_dir_all(&live).unwrap();
+        fs::write(live.join("RobloxStudioBeta.exe"), "old").unwrap();
+
+        let incomplete = activate_build(&staging, &live);
+        let kept = fs::read_to_string(live.join("RobloxStudioBeta.exe")).unwrap();
+        fs::write(staging.join("RobloxStudioBeta.exe"), "new").unwrap();
+        let complete = activate_build(&staging, &live);
+        let replaced = fs::read_to_string(live.join("RobloxStudioBeta.exe")).unwrap();
+        let staging_left = staging.exists();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert!(incomplete.is_err());
+        assert_eq!(kept, "old", "a failed install must not damage the working one");
+        complete.unwrap();
+        assert_eq!(replaced, "new");
+        assert!(!staging_left);
+    }
 
     #[test]
     fn parses_rbx_pkg_manifest() {

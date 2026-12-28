@@ -7,7 +7,10 @@ mod desktop;
 mod dxvk;
 mod gpu;
 mod gui;
+mod hyprland;
+mod logs;
 mod mcp;
+mod notify;
 mod paths;
 mod plugin;
 mod prefabs;
@@ -18,10 +21,13 @@ mod wine;
 
 use crate::ai::generate_blueprint_from_prompt;
 use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client};
-use crate::bridge::{run_bridge_server, set_remote_active_project, BridgeState};
+use crate::bridge::{
+    load_or_create_bridge_token, run_bridge_server, set_remote_active_project, BridgeState,
+};
 use crate::cdn::{fetch_latest_version, ProgressCallback};
 use crate::config::{AiProvider, AppConfig, InstallState};
-use crate::desktop::{install_desktop_integration, is_desktop_registered};
+use crate::desktop::{ensure_desktop_integration, install_desktop_integration, is_desktop_registered};
+use crate::gui::launch::{launch_with_window, LaunchOutcome};
 use crate::gpu::detect_gpus;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
@@ -32,6 +38,7 @@ use crate::wine::{
 };
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
@@ -40,7 +47,8 @@ use tokio::runtime::Runtime;
 #[command(
     name = "linblox-studio",
     version,
-    about = "Native Linux compatibility bootstrapper, Wine/DXVK manager, and AI Game Studio for Roblox"
+    about = "Native Linux compatibility bootstrapper, Wine/DXVK manager, and AI Game Studio for Roblox",
+    after_help = paths::AFFILIATION_NOTICE
 )]
 struct Cli {
     #[command(subcommand)]
@@ -239,9 +247,10 @@ fn main() -> Result<()> {
                 let mut ai_cfg = config.ai.clone();
                 ai_cfg.watch_live_sync = true;
                 let _ = install_studio_ai_plugin(&paths, ai_cfg.bridge_port);
+                let token = load_or_create_bridge_token(&paths)?;
                 let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
                 if rt
-                    .block_on(set_remote_active_project(ai_cfg.bridge_port, &project_dir))
+                    .block_on(set_remote_active_project(ai_cfg.bridge_port, &token, &project_dir))
                     .is_ok()
                 {
                     println!(
@@ -258,7 +267,7 @@ fn main() -> Result<()> {
                     rbxlx_path.display(),
                     ai_cfg.bridge_port
                 );
-                let state = BridgeState::new(ai_cfg.clone(), Some(project_dir));
+                let state = BridgeState::new(ai_cfg.clone(), Some(project_dir), &token);
                 *state.latest_blueprint.write().unwrap() = Some(bp);
                 rt.block_on(run_bridge_server(ai_cfg.bridge_port, state))
             }
@@ -299,7 +308,7 @@ fn main() -> Result<()> {
                 "✓ Linblox AI Bridge listening on http://127.0.0.1:{}",
                 config.ai.bridge_port
             );
-            let state = BridgeState::new(config.ai.clone(), project);
+            let state = BridgeState::new(config.ai.clone(), project, &load_or_create_bridge_token(&paths)?);
             rt.block_on(run_bridge_server(config.ai.bridge_port, state))
         }
         Commands::Mcp => rt.block_on(mcp::run_mcp_stdio_server(&paths, &config)),
@@ -385,10 +394,8 @@ fn cli_launch(
     config: &AppConfig,
     args: &[String],
 ) -> Result<()> {
-    if !is_desktop_registered() {
-        if let Ok(exe) = self_executable_path() {
-            let _ = install_desktop_integration(&exe);
-        }
+    if let Err(e) = ensure_desktop_integration() {
+        tracing::warn!("Could not register the app menu icon: {e:#}");
     }
 
     // Detect if launching a place inside a Linblox project directory so live sync binds automatically!
@@ -401,15 +408,43 @@ fn cli_launch(
 
     let is_auth = args.iter().any(|a| a.trim().starts_with("roblox-studio-auth:"));
     if !is_auth {
-        let state = BridgeState::new(config.ai.clone(), active_proj);
+        let state = BridgeState::new(config.ai.clone(), active_proj, &load_or_create_bridge_token(paths)?);
         let port = config.ai.bridge_port;
         rt.spawn(async move {
             let _ = run_bridge_server(port, state).await;
         });
     }
 
-    let cb = cli_progress_printer();
-    let mut child = rt.block_on(bootstrap_and_launch(paths, config, args, Some(cb)))?;
+    // Started from the app menu there is no terminal to print to, so progress and errors need a window.
+    let from_terminal = std::io::stdout().is_terminal();
+    let mut child = if from_terminal || is_auth {
+        let cb = cli_progress_printer();
+        let result = rt.block_on(bootstrap_and_launch(paths, config, args, Some(cb)));
+        if let (Err(e), false) = (&result, from_terminal) {
+            notify::notify("The browser login could not reach Roblox Studio", &format!("{e:#}"));
+            // The notification is sent from another thread.
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        result?
+    } else {
+        match launch_with_window(rt, paths, config, args)? {
+            LaunchOutcome::Started(child) => child,
+            LaunchOutcome::OpenSettings => {
+                notify::open_settings();
+                return Ok(());
+            }
+            LaunchOutcome::Closed => return Ok(()),
+        }
+    };
+    let started = std::time::Instant::now();
+    if is_auth && config.hyprland_close_login_tab {
+        // Leave the page a moment to finish handing the login over.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        hyprland::close_login_tab();
+    }
+    if !is_auth {
+        rt.spawn(notify::announce_update(paths.clone(), config.clone()));
+    }
     println!(
         "✓ Roblox Studio running (PID {}). AI Bridge: http://127.0.0.1:{} | Logs: {}/studio-latest.log",
         child.id(),
@@ -419,6 +454,13 @@ fn cli_launch(
     let status = child.wait()?;
     if !status.success() {
         tracing::warn!("Studio exited with status: {status}");
+        if !from_terminal && !is_auth && started.elapsed().as_secs() < 15 {
+            notify::notify(
+                "Roblox Studio closed unexpectedly",
+                "Open the settings and check FFlags & Logs.",
+            );
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
     }
     Ok(())
 }
@@ -479,7 +521,7 @@ async fn print_status(paths: &AppPaths, config: &AppConfig) -> Result<()> {
     }
 
     let client = build_http_client()?;
-    match fetch_latest_version(&client, &config.channel).await {
+    match fetch_latest_version(&client).await {
         Ok(live) => println!(
             "Live CDN Build : {} ({})",
             live.version, live.client_version_upload
@@ -522,4 +564,16 @@ async fn cli_update(check_only: bool) -> Result<()> {
         info.tag_name
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_help_states_project_is_not_affiliated_with_roblox() {
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("not affiliated with"), "missing notice in:\n{help}");
+    }
 }

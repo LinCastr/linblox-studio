@@ -1,10 +1,12 @@
 use crate::ai::generate_blueprint_from_prompt;
 use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client};
-use crate::bridge::{run_bridge_server, BridgeState};
+use crate::bridge::{load_or_create_bridge_token, run_bridge_server, BridgeState};
 use crate::cdn::{fetch_latest_version, write_fflags, ProgressCallback, ProgressEvent};
 use crate::config::{AiProvider, AppConfig, InstallState, Renderer, WineSource};
-use crate::desktop::{install_desktop_integration, is_desktop_registered};
+use crate::desktop::{ensure_desktop_integration, install_desktop_integration, is_desktop_registered};
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
+use crate::logs::{read_log_tail, redact};
+use crate::mcp::send_hyprland_shortcut;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, PrefabKind};
@@ -24,6 +26,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
+pub mod launch;
+
 slint::include_modules!();
 
 struct SharedGuiState {
@@ -38,7 +42,7 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     let initial_cfg = AppConfig::load(&paths).unwrap_or_default();
     let gpus = detect_gpus();
     let bridge_port = initial_cfg.ai.bridge_port;
-    let bridge_state = BridgeState::new(initial_cfg.ai.clone(), None);
+    let bridge_state = BridgeState::new(initial_cfg.ai.clone(), None, &load_or_create_bridge_token(&paths)?);
 
     let shared = Arc::new(SharedGuiState {
         config: Mutex::new(initial_cfg.clone()),
@@ -100,7 +104,7 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     }
 
     // Background startup tasks: CDN version check + optional GitHub self-update check
-    trigger_cdn_check(ui.as_weak(), &rt, &shared);
+    trigger_cdn_check(ui.as_weak(), &rt);
     if initial_cfg.auto_check_updates {
         trigger_update_check(ui.as_weak(), &rt, &shared, true);
     }
@@ -157,8 +161,6 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
         .unwrap_or(0) as i32;
     ui.set_wine_source_index(wine_idx);
     ui.set_custom_wine_root(cfg.custom_wine_root.clone().into());
-    ui.set_studio_channel(cfg.channel.clone().into());
-    ui.set_forced_version(cfg.forced_version.clone().into());
     ui.set_virtual_desktop(cfg.virtual_desktop);
     ui.set_virtual_desktop_res(cfg.virtual_desktop_res.clone().into());
     ui.set_dpi_scale(
@@ -168,6 +170,7 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
             .into(),
     );
     ui.set_unlock_fps(cfg.unlock_fps);
+    ui.set_affiliation_notice(crate::paths::AFFILIATION_NOTICE.into());
     ui.set_debug_logs(cfg.debug_logs);
     ui.set_wine_wayland(cfg.wine_wayland);
     ui.set_studio_dark_theme(cfg.studio_dark_theme);
@@ -237,9 +240,8 @@ fn wire_dashboard_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
     {
         let ui_weak = ui.as_weak();
         let rt = rt.clone();
-        let shared = shared.clone();
         ui.on_refresh_cdn(move || {
-            trigger_cdn_check(ui_weak.clone(), &rt, &shared);
+            trigger_cdn_check(ui_weak.clone(), &rt);
         });
     }
 }
@@ -667,8 +669,8 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
         let ui_weak = ui.as_weak();
         ui.on_ws_playtest(move |action| {
             let act = action.to_string();
-            let key = if act == "stop" { "SHIFT,F5" } else { ",F5" };
-            let dispatched = dispatch_hyprland_studio_shortcut(key);
+            let mods = if act == "stop" { "SHIFT" } else { "" };
+            let dispatched = send_hyprland_shortcut(mods, "F5").is_some();
             if let Some(w) = ui_weak.upgrade() {
                 if dispatched {
                     show_toast(&w, &format!("Sent {act} shortcut to Roblox Studio."), false);
@@ -710,34 +712,6 @@ fn flatten_tree_json(
             flatten_tree_json(ch, depth + 1, filter, out);
         }
     }
-}
-
-fn dispatch_hyprland_studio_shortcut(mods_and_key: &str) -> bool {
-    let Ok(out) = Command::new("hyprctl").args(["clients", "-j"]).output() else {
-        return false;
-    };
-    let Ok(clients) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
-        return false;
-    };
-    let Some(arr) = clients.as_array() else {
-        return false;
-    };
-    for c in arr {
-        let title = c.get("title").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
-        let class = c.get("class").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
-        if title.contains("roblox studio") || class.contains("robloxstudiobeta") {
-            if let Some(addr) = c.get("address").and_then(|v| v.as_str()) {
-                let target = format!("{mods_and_key},address:{addr}");
-                if let Ok(s) = Command::new("hyprctl")
-                    .args(["dispatch", "sendshortcut", &target])
-                    .status()
-                {
-                    return s.success();
-                }
-            }
-        }
-    }
-    false
 }
 
 fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
@@ -960,7 +934,7 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
         let ui_weak = ui.as_weak();
         ui.on_copy_logs(move || {
             let Some(w) = ui_weak.upgrade() else { return };
-            if copy_text_to_clipboard(&w.get_logs_text()) {
+            if copy_text_to_clipboard(&redact(&w.get_logs_text())) {
                 show_toast(&w, "Logs copied to clipboard!", false);
             } else {
                 show_toast(&w, "Clipboard tool not found (install wl-clipboard or xclip).", true);
@@ -1017,8 +991,6 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                 .copied()
                 .unwrap_or(WineSource::System);
             cfg.custom_wine_root = w.get_custom_wine_root().to_string().trim().to_string();
-            cfg.channel = w.get_studio_channel().to_string().trim().to_string();
-            cfg.forced_version = w.get_forced_version().to_string().trim().to_string();
             cfg.virtual_desktop = w.get_virtual_desktop();
             cfg.virtual_desktop_res = w.get_virtual_desktop_res().to_string().trim().to_string();
             cfg.dpi_scale = w.get_dpi_scale().to_string().trim().parse::<u32>().ok();
@@ -1275,14 +1247,9 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
         let log_file = shared.paths.logs_dir.join("studio-latest.log");
         ui.on_load_studio_log(move || {
             let Some(w) = ui_weak.upgrade() else { return };
-            match fs::read_to_string(&log_file) {
-                Ok(contents) => {
-                    let tail: String = if contents.len() > 24_000 {
-                        contents[contents.len() - 24_000..].to_string()
-                    } else {
-                        contents
-                    };
-                    w.set_logs_text(tail.into());
+            match read_log_tail(&log_file, 24_000) {
+                Ok(tail) => {
+                    w.set_logs_text(redact(&tail).into());
                     show_toast(&w, "Loaded studio-latest.log.", false);
                 }
                 Err(e) => show_toast(&w, &format!("Could not read studio-latest.log: {e}"), true),
@@ -1320,6 +1287,10 @@ fn run_studio_task(
     rt.spawn(async move {
         let cb = make_progress_cb(ui_weak.clone());
         let res = if launch {
+            // Without this, logging in with the browser can't return to Studio.
+            if let Err(e) = ensure_desktop_integration() {
+                tracing::warn!("Could not register the app menu icon: {e:#}");
+            }
             bootstrap_and_launch(&paths, &cfg, &args, Some(cb))
                 .await
                 .map(|child| format!("Roblox Studio launched (PID {}).", child.id()))
@@ -1351,8 +1322,7 @@ fn run_studio_task(
     });
 }
 
-fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
-    let channel = shared.config.lock().unwrap().channel.clone();
+fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>) {
     update_ui(&ui_weak, |w| {
         w.set_live_cdn_version("Checking CDN...".into());
     });
@@ -1360,7 +1330,7 @@ fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>, shared: &Arc<S
     rt.spawn(async move {
         let res = async {
             let client = build_http_client()?;
-            fetch_latest_version(&client, &channel).await
+            fetch_latest_version(&client).await
         }
         .await;
 

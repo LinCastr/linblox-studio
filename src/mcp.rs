@@ -1,5 +1,5 @@
 use crate::bootstrap::bootstrap_and_launch;
-use crate::bridge::{run_bridge_server, BridgeState};
+use crate::bridge::{load_or_create_bridge_token, run_bridge_server, BridgeState, BRIDGE_TOKEN_HEADER, PLAYTEST_POLL_TIMEOUT_SECS};
 use crate::config::AppConfig;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
@@ -7,12 +7,14 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+const STUDIO_WINDOW_CLASS: &str = "robloxstudiobeta";
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const MCP_INSTRUCTIONS: &str = concat!(
     "You are connected to Linblox Studio — a native Linux MCP bridge into Roblox Studio.\n",
@@ -50,13 +52,15 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
     let _ = install_studio_ai_plugin(paths, port);
 
     // Start an embedded bridge if port is free; if GUI/`serve` already owns it, HTTP calls forward there seamlessly.
-    let bridge_state = BridgeState::new(config.ai.clone(), None);
+    let token = load_or_create_bridge_token(paths)?;
+    let bridge_state = BridgeState::new(config.ai.clone(), None, &token);
     tokio::spawn(async move {
         let _ = run_bridge_server(port, bridge_state).await;
     });
 
     let ctx = McpContext {
         http: reqwest::Client::builder()
+            .default_headers(std::iter::once((BRIDGE_TOKEN_HEADER.parse()?, token.parse()?)).collect())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(30))
             .build()?,
@@ -452,34 +456,64 @@ async fn handle_studio_screenshot(
     // Capture the window itself, never a screen region: Studio may be on a hidden
     // workspace, and a region grab would return whatever else the user has open.
     let out_str = out_path.to_string_lossy().to_string();
-    let captured = |mut cmd: Command| {
-        cmd.status().map(|s| s.success()).unwrap_or(false) && out_path.exists()
-    };
+    let mut failures = Vec::new();
 
     // X11 / XWayland first: it stays current while the window is hidden, where `grim -T`
     // can return an old frame.
     if let Some(id) = find_x11_studio_window() {
         let mut import = Command::new("import");
         import.args(["-window", &id, &out_str]);
-        if captured(import) {
-            return Ok(json!({ "path": out_str, "method": "x11-import" }));
+        match run_capture(import, &out_path, CAPTURE_TIMEOUT).await {
+            Ok(()) => return Ok(json!({ "path": out_str, "method": "x11-import" })),
+            Err(e) => failures.push(e),
         }
+    } else {
+        failures.push("no X11 window found (`xdotool` missing, or Studio is not open)".into());
     }
 
     // Native Wayland (Wine's Wayland driver) on Hyprland.
     if let Some(window) = find_hyprland_studio_window() {
         let mut grim = Command::new("grim");
         grim.args(["-T", &window.stable_id, &out_str]);
-        if captured(grim) {
-            return Ok(json!({
-                "path": out_str,
-                "window_title": window.title,
-                "method": "hyprland+grim"
-            }));
+        match run_capture(grim, &out_path, CAPTURE_TIMEOUT).await {
+            Ok(()) => {
+                return Ok(json!({
+                    "path": out_str,
+                    "window_title": window.title,
+                    "method": "hyprland+grim"
+                }))
+            }
+            Err(e) => failures.push(e),
         }
     }
 
-    Err("Could not capture the Roblox Studio window (is it open? needs `grim` on Hyprland, or `xdotool` and ImageMagick `import` on X11).".into())
+    Err(format!(
+        "Could not capture the Roblox Studio window: {}. Make sure Studio is open and on the visible workspace, or install `xdotool` and ImageMagick to capture it while hidden.",
+        failures.join("; ")
+    ))
+}
+
+/// Runs a screenshot tool that writes `out_path`. `grim` waits forever for a window the compositor
+/// is not drawing, which would freeze the whole MCP server.
+async fn run_capture(
+    mut cmd: Command,
+    out_path: &Path,
+    limit: Duration,
+) -> std::result::Result<(), String> {
+    let tool = cmd.get_program().to_string_lossy().into_owned();
+    // The MCP protocol owns stdin and stdout, so the tool must not share them.
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut cmd = tokio::process::Command::from(cmd);
+    cmd.kill_on_drop(true);
+
+    let failure = match tokio::time::timeout(limit, cmd.status()).await {
+        Ok(Ok(status)) if status.success() && out_path.exists() => return Ok(()),
+        Ok(Ok(status)) => format!("`{tool}` failed ({status})"),
+        Ok(Err(e)) => format!("`{tool}` could not run ({e})"),
+        Err(_) => format!("`{tool}` did not answer in {limit:?}"),
+    };
+    let _ = fs::remove_file(out_path);
+    Err(failure)
 }
 
 async fn handle_playtest_control(
@@ -492,7 +526,12 @@ async fn handle_playtest_control(
         .unwrap_or("status");
 
     if action == "status" {
-        return call_studio_rpc(ctx, "playtest_status", json!({})).await;
+        let mut answers = Vec::new();
+        // A playtest has up to three sessions: edit, server and client.
+        for _ in 0..3 {
+            answers.push(call_studio_rpc(ctx, "playtest_status", json!({})).await?);
+        }
+        return playtest_status(answers).ok_or_else(|| "Studio did not answer".to_string());
     }
 
     let (hypr_mods, hypr_key, xdotool_key) = match action {
@@ -502,22 +541,13 @@ async fn handle_playtest_control(
         _ => return Err("action must be 'status', 'start_play', 'start_run', or 'stop'".into()),
     };
 
-    let mut dispatched_via = None;
-    if let Some(win) = find_hyprland_studio_window() {
-        let target = format!("{hypr_mods},{hypr_key},address:{}", win.address);
-        if let Ok(s) = Command::new("hyprctl")
-            .args(["dispatch", "sendshortcut", &target])
-            .status()
-        {
-            if s.success() {
-                dispatched_via = Some(format!("hyprctl sendshortcut ({})", win.title));
-            }
-        }
-    }
+    let mut dispatched_via = send_hyprland_shortcut(hypr_mods, hypr_key);
 
     if dispatched_via.is_none() {
         if let Ok(s) = Command::new("xdotool")
-            .args(["search", "--name", "Roblox Studio", "key", xdotool_key])
+            .args(["search", "--class", STUDIO_WINDOW_CLASS, "key", xdotool_key])
+            // The MCP protocol owns stdout.
+            .stdout(Stdio::null())
             .status()
         {
             if s.success() {
@@ -537,6 +567,8 @@ async fn handle_playtest_control(
         .and_then(|v| v.as_u64())
         .unwrap_or(0)
         .min(30);
+    // Let the closing playtest's last poll end, or it could take the next command with it.
+    let wait_secs = if action == "stop" { wait_secs.max(PLAYTEST_POLL_TIMEOUT_SECS + 1) } else { wait_secs };
     if wait_secs > 0 {
         tokio::time::sleep(Duration::from_secs(wait_secs)).await;
     }
@@ -568,7 +600,7 @@ fn find_x11_studio_window() -> Option<String> {
         let out = Command::new("xdotool").args(args).output().ok()?;
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    xdotool(&["search", "--name", "Roblox Studio"])?
+    xdotool(&["search", "--class", STUDIO_WINDOW_CLASS])?
         .lines()
         .max_by_key(|id| {
             let geometry = xdotool(&["getwindowgeometry", "--shell", id]).unwrap_or_default();
@@ -586,16 +618,82 @@ fn find_hyprland_studio_window() -> Option<HyprWindow> {
     if !out.status.success() {
         return None;
     }
-    let clients: Value = serde_json::from_slice(&out.stdout).ok()?;
+    pick_studio_window(&serde_json::from_slice(&out.stdout).ok()?)
+}
+
+/// Presses a key in the Studio window without focusing it. Returns how it was sent.
+pub fn send_hyprland_shortcut(mods: &str, key: &str) -> Option<String> {
+    let window = find_hyprland_studio_window()?;
+    let sent = if mods.is_empty() {
+        send_shortcut_to(mods, key, &window.address)
+    } else {
+        // Every step runs even if one fails, so Shift is never left pressed.
+        let steps = key_presses(mods, key);
+        let ok = steps
+            .iter()
+            .map(|(mods, key, state)| dispatch_any(&key_state_dispatchers(mods, key, state, &window.address)));
+        ok.filter(|ok| *ok).count() == steps.len()
+    };
+    sent.then(|| format!("hyprctl ({})", window.title))
+}
+
+pub fn send_shortcut_to(mods: &str, key: &str, address: &str) -> bool {
+    dispatch_any(&shortcut_dispatchers(mods, key, address))
+}
+
+/// Runs the first dispatcher this Hyprland accepts.
+fn dispatch_any(dispatchers: &[Vec<String>]) -> bool {
+    // Hyprland's Lua releases replaced the old dispatcher syntax and reject it with an error code.
+    dispatchers.iter().any(|args| {
+        let out = Command::new("hyprctl").arg("dispatch").args(args).output();
+        out.is_ok_and(|out| out.status.success())
+    })
+}
+
+/// Wine ignores a modifier that is only attached to another key, so Shift is pressed by itself.
+fn key_presses<'a>(mods: &'a str, key: &'a str) -> Vec<(&'a str, &'a str, &'static str)> {
+    let mut steps = vec![(mods, key, "down"), (mods, key, "up")];
+    if mods == "SHIFT" {
+        steps.insert(0, ("", "Shift_L", "down"));
+        steps.push(("", "Shift_L", "up"));
+    }
+    steps
+}
+
+fn key_state_dispatchers(mods: &str, key: &str, state: &str, address: &str) -> [Vec<String>; 2] {
+    [
+        vec!["sendkeystate".into(), format!("{mods},{key},{state},address:{address}")],
+        vec![format!(
+            "hl.dsp.send_key_state({{ mods = \"{mods}\", key = \"{key}\", state = \"{state}\", window = \"address:{address}\" }})"
+        )],
+    ]
+}
+
+/// Every open session has its own copy of the plugin and any of them may answer, so a running one
+/// wins over the edit session.
+fn playtest_status(answers: Vec<Value>) -> Option<Value> {
+    let running = answers.iter().position(|a| a["is_running"] == json!(true));
+    answers.into_iter().nth(running.unwrap_or(0))
+}
+
+fn shortcut_dispatchers(mods: &str, key: &str, address: &str) -> [Vec<String>; 2] {
+    [
+        vec!["sendshortcut".into(), format!("{mods},{key},address:{address}")],
+        vec![format!(
+            "hl.dsp.send_shortcut({{ mods = \"{mods}\", key = \"{key}\", window = \"address:{address}\" }})"
+        )],
+    ]
+}
+
+/// Finds Studio by its program name only. Titles are not enough: a browser tab or chat about
+/// Roblox Studio would be photographed, or receive the playtest keys, instead.
+fn pick_studio_window(clients: &Value) -> Option<HyprWindow> {
     let text = |c: &Value, key: &str| c.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
     // The largest match, so a small Studio dialog never wins over the main window.
     clients
         .as_array()?
         .iter()
-        .filter(|c| {
-            text(c, "title").to_ascii_lowercase().contains("roblox studio")
-                || text(c, "class").to_ascii_lowercase().contains("robloxstudiobeta")
-        })
+        .filter(|c| text(c, "class").to_ascii_lowercase().contains(STUDIO_WINDOW_CLASS))
         .max_by_key(|c| {
             let size = c.get("size").and_then(|v| v.as_array());
             size.map(|s| s.iter().filter_map(|v| v.as_i64()).product::<i64>())
@@ -970,6 +1068,88 @@ pub fn mcp_tool_definitions() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_presses_shift_as_a_real_key() {
+        // Studio, through Wine, ignores a modifier that is only attached to F5.
+        let steps = key_presses("SHIFT", "F5");
+        assert_eq!(
+            steps,
+            [
+                ("", "Shift_L", "down"),
+                ("SHIFT", "F5", "down"),
+                ("SHIFT", "F5", "up"),
+                ("", "Shift_L", "up"),
+            ]
+        );
+        assert_eq!(
+            key_state_dispatchers("SHIFT", "F5", "down", "0x1")[1],
+            ["hl.dsp.send_key_state({ mods = \"SHIFT\", key = \"F5\", state = \"down\", window = \"address:0x1\" })"]
+        );
+    }
+
+    #[test]
+    fn a_playtest_is_reported_even_if_the_edit_session_answers_first() {
+        let edit = json!({ "is_edit": true, "is_running": false });
+        let server = json!({ "is_edit": false, "is_running": true });
+        assert_eq!(playtest_status(vec![edit.clone(), server.clone()]), Some(server));
+        assert_eq!(playtest_status(vec![edit.clone(), edit.clone()]), Some(edit));
+        assert_eq!(playtest_status(vec![]), None);
+    }
+
+    #[test]
+    fn playtest_keys_support_both_hyprland_syntaxes() {
+        let [classic, lua] = shortcut_dispatchers("SHIFT", "F5", "0xabc");
+        assert_eq!(classic, ["sendshortcut", "SHIFT,F5,address:0xabc"]);
+        let expected = r#"hl.dsp.send_shortcut({ mods = "SHIFT", key = "F5", window = "address:0xabc" })"#;
+        assert_eq!(lua, [expected]);
+    }
+
+    #[test]
+    fn other_apps_mentioning_roblox_studio_are_never_picked() {
+        let window = |class: &str, title: &str, side: u64| {
+            json!({ "class": class, "title": title, "address": title, "stableId": "1", "size": [side, side] })
+        };
+        let browser = window("firefox", "Roblox Studio help - Firefox", 2000);
+        let studio = window("robloxstudiobeta.exe", "game.rbxl - Roblox Studio", 1000);
+        let dialog = window("robloxstudiobeta.exe", "Migration", 300);
+        let picked = pick_studio_window(&json!([browser, dialog, studio])).unwrap();
+        assert_eq!(picked.title, "game.rbxl - Roblox Studio");
+        assert!(pick_studio_window(&json!([browser])).is_none());
+    }
+
+    fn shell(script: &str, out: &Path) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script, "sh"]).arg(out);
+        cmd
+    }
+
+    #[tokio::test]
+    async fn stuck_screenshot_tool_is_stopped_and_reported() {
+        let dir = std::env::temp_dir().join(format!("linblox-shot-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (out, late) = (dir.join("shot.png"), dir.join("shot.png.late"));
+        let limit = Duration::from_millis(200);
+
+        let started = std::time::Instant::now();
+        let stuck = shell("printf partial > \"$1\"; sleep 1; touch \"$1.late\"", &out);
+        let err = run_capture(stuck, &out, limit).await.unwrap_err();
+        let elapsed = started.elapsed();
+        let partial_left = out.exists();
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let kept_running = late.exists();
+
+        let ok = run_capture(shell("printf png > \"$1\"", &out), &out, Duration::from_secs(5)).await;
+        let missing = run_capture(Command::new("linblox-no-such-tool"), &out, limit).await;
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(elapsed < Duration::from_millis(900), "waited {elapsed:?}");
+        assert!(err.contains("sh") && err.contains("did not answer"), "{err}");
+        assert!(!partial_left, "a partial image must not stay behind");
+        assert!(!kept_running, "the stuck tool must be killed");
+        assert_eq!(ok, Ok(()));
+        assert!(missing.unwrap_err().contains("linblox-no-such-tool"));
+    }
 
     #[tokio::test]
     async fn handles_initialize_and_tools_list() {

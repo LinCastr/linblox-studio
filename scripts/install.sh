@@ -18,6 +18,7 @@ uninstall_app() {
   rm -f "$INSTALL_PATH"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/linblox-studio.desktop"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/linblox-studio.svg"
+  rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/linblox-studio.png"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/mime/packages/linblox-studio.xml"
   command -v update-desktop-database >/dev/null 2>&1 && \
     update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications" 2>/dev/null || true

@@ -11,6 +11,9 @@
       DXVK Direct3D-to-Vulkan translation, dedicated 64-bit Wine prefix management, hybrid NVIDIA/AMD PRIME
       GPU offload, and a built-in AI Game Studio with live Roblox Studio plugin integration.
     </p>
+    <p>
+      Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation.
+    </p>
   </description>
   <launchable type="desktop-id">linblox-studio.desktop</launchable>
   <url type="homepage">https://github.com/LinCastr/linblox-studio</url>
@@ -19,6 +22,17 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.2" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Security: websites can no longer send commands to Roblox Studio through the local AI bridge.</li>
+          <li>The app icon shows progress and errors while Roblox Studio is installed or updated.</li>
+          <li>An interrupted download no longer leaves a broken Roblox Studio.</li>
+          <li>Copied logs no longer include login data or your user name.</li>
+          <li>Notifications tell you when a new version is available.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.9.1" date="2026-12-26"/>
     <release version="0.9.0" date="2026-12-26"/>
     <release version="0.2.0" date="2026-12-03"/>

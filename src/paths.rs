@@ -1,15 +1,17 @@
 use anyhow::{Context, Result};
 use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "io.github.lincastr.LinbloxStudio";
 pub const APP_SLUG: &str = "linblox-studio";
+pub const AFFILIATION_NOTICE: &str = "Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation.";
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {
     pub config_dir: PathBuf,
     pub config_file: PathBuf,
-    pub overlays_dir: PathBuf,
     pub data_dir: PathBuf,
     pub state_file: PathBuf,
     pub versions_dir: PathBuf,
@@ -22,6 +24,7 @@ pub struct AppPaths {
     pub downloads_dir: PathBuf,
     pub dxvk_cache_dir: PathBuf,
     pub logs_dir: PathBuf,
+    pub bridge_token_file: PathBuf,
 }
 
 impl AppPaths {
@@ -45,7 +48,6 @@ impl AppPaths {
 
         Ok(Self {
             config_file: config_base.join("config.toml"),
-            overlays_dir: config_base.join("overlays").join("studio"),
             config_dir: config_base,
             state_file: data_base.join("state.json"),
             versions_dir: data_base.join("versions"),
@@ -54,6 +56,7 @@ impl AppPaths {
             appdata_dir,
             runners_dir: data_base.join("runners"),
             projects_dir,
+            bridge_token_file: data_base.join("bridge-token"),
             data_dir: data_base,
             downloads_dir: cache_base.join("downloads"),
             dxvk_cache_dir: cache_base.join("dxvk_state"),
@@ -65,7 +68,6 @@ impl AppPaths {
     pub fn ensure_dirs(&self) -> Result<()> {
         for dir in [
             &self.config_dir,
-            &self.overlays_dir,
             &self.data_dir,
             &self.versions_dir,
             &self.prefix_dir,
@@ -91,6 +93,24 @@ impl AppPaths {
     pub fn studio_exe(&self, guid: &str) -> PathBuf {
         self.version_dir(guid).join("RobloxStudioBeta.exe")
     }
+}
+
+/// Writes a file holding a secret (API key, bridge token) so only the current user can read it.
+pub fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
+    create_private(path)?.write_all(contents.as_bytes())
+}
+
+/// Creates or empties a file that only the current user can read.
+pub fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    // `mode` only applies to new files; older releases left existing ones readable by everyone.
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(file)
 }
 
 /// Resolves the persistent executable path for `.desktop` and URI registration.
@@ -146,6 +166,22 @@ pub fn linux_to_wine_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn write_private_restricts_new_and_existing_files() {
+        let dir = std::env::temp_dir().join(format!("linblox-private-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (fresh, existing) = (dir.join("fresh"), dir.join("existing"));
+        fs::write(&existing, "old").unwrap();
+        fs::set_permissions(&existing, fs::Permissions::from_mode(0o644)).unwrap();
+        let modes = [&fresh, &existing].map(|p| {
+            write_private(p, "secret").unwrap();
+            assert_eq!(fs::read_to_string(p).unwrap(), "secret");
+            fs::metadata(p).unwrap().permissions().mode() & 0o777
+        });
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(modes, [0o600, 0o600]);
+    }
 
     #[test]
     fn converts_linux_path_to_wine_z_drive() {

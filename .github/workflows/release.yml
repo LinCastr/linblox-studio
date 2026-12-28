@@ -1,9 +1,12 @@
-name: Release Linux Artifacts
+name: Build and Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -12,14 +15,20 @@ permissions:
 jobs:
   build-linux:
     runs-on: ubuntu-24.04
+    # Building against an older glibc keeps the binary working on Ubuntu 22.04, Debian 12 and newer.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          apt-get update
+          apt-get install -y \
+            build-essential \
+            ca-certificates \
+            curl \
+            git \
             pkg-config \
             libfontconfig1-dev \
             libfreetype-dev \
@@ -35,6 +44,9 @@ jobs:
             file \
             desktop-file-utils
 
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -46,6 +58,13 @@ jobs:
 
       - name: Build release binary
         run: cargo build --release
+
+      - name: Check that older distributions can run it
+        run: |
+          newest=$(objdump -T target/release/linblox-studio | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "Newest glibc symbol: $newest"
+          [ "$(printf '%s\n' "$newest" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35 ]
+          ! readelf -d target/release/linblox-studio | grep -E 'NEEDED.*(libssl|libcrypto|liblzma)'
 
       - name: Package tarball and AppImage
         run: |

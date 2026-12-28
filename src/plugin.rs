@@ -1,4 +1,5 @@
-use crate::paths::AppPaths;
+use crate::bridge::load_or_create_bridge_token;
+use crate::paths::{write_private, AppPaths};
 use crate::rbxlx::escape_xml;
 use anyhow::Result;
 use std::fs;
@@ -10,7 +11,7 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
     fs::create_dir_all(&paths.studio_plugins_dir)?;
     let plugin_path = paths.studio_plugins_dir.join("LinbloxAI.rbxmx");
 
-    let luau_source = build_plugin_luau_source(bridge_port);
+    let luau_source = build_plugin_luau_source(bridge_port, &load_or_create_bridge_token(paths)?);
     let safe_source = luau_source.replace("]]>", "]] >");
 
     let rbxmx = format!(
@@ -30,7 +31,7 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
         src = safe_source,
     );
 
-    fs::write(&plugin_path, &rbxmx)?;
+    write_private(&plugin_path, &rbxmx)?;
 
     // Studio's `PluginsDir` setting can point at the prefix's own AppData instead of the
     // redirected one, so every Wine user that has a Local AppData gets a copy too.
@@ -42,13 +43,13 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
             }
             let dir = local.join("Roblox").join("Plugins");
             fs::create_dir_all(&dir)?;
-            fs::write(dir.join("LinbloxAI.rbxmx"), &rbxmx)?;
+            write_private(&dir.join("LinbloxAI.rbxmx"), &rbxmx)?;
         }
     }
     Ok(plugin_path)
 }
 
-fn build_plugin_luau_source(bridge_port: u16) -> String {
+fn build_plugin_luau_source(bridge_port: u16, token: &str) -> String {
     format!(
         r##"-- Linblox AI Studio Companion Plugin (Auto-installed by linblox-studio on Linux)
 if not plugin then return end
@@ -64,6 +65,7 @@ local Lighting = game:GetService("Lighting")
 local Selection = game:GetService("Selection")
 
 local BRIDGE_URL = "http://localhost:{bridge_port}" -- Studio rejects the literal 127.0.0.1
+local BRIDGE_TOKEN = "{token}" -- proves requests come from this plugin, not from a website
 
 local toolbar = plugin:CreateToolbar("Linblox AI")
 local toggleBtn = toolbar:CreateButton(
@@ -215,7 +217,7 @@ end
 local function upsertScript(parent, className, name, source)
 	local existing = parent:FindFirstChild(name)
 	if existing and existing.ClassName ~= className then
-		existing:Destroy()
+		existing.Parent = nil
 		existing = nil
 	end
 	if not existing then
@@ -364,7 +366,7 @@ local function applyBlueprint(bp, additive)
 		end
 		for _, l in ipairs(bp.hud_labels) do
 			local existing = gui:FindFirstChild(l.name)
-			if existing then existing:Destroy() end
+			if existing then existing.Parent = nil end
 			local lbl = Instance.new("TextLabel")
 			lbl.Name = l.name
 			lbl.Text = l.text
@@ -402,7 +404,7 @@ genBtn.MouseButton1Click:Connect(function()
 			return HttpService:RequestAsync({{
 				Url = BRIDGE_URL .. "/prompt",
 				Method = "POST",
-				Headers = {{ ["Content-Type"] = "application/json" }},
+				Headers = {{ ["Content-Type"] = "application/json", ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 				Body = HttpService:JSONEncode({{ prompt = prompt, additive = true }})
 			}})
 		end)
@@ -428,7 +430,7 @@ local function spawnPrefab(kind)
 			return HttpService:RequestAsync({{
 				Url = BRIDGE_URL .. "/prefab",
 				Method = "POST",
-				Headers = {{ ["Content-Type"] = "application/json" }},
+				Headers = {{ ["Content-Type"] = "application/json", ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 				Body = HttpService:JSONEncode({{ kind = kind }})
 			}})
 		end)
@@ -452,7 +454,8 @@ syncBtn.MouseButton1Click:Connect(function()
 		local ok, resp = pcall(function()
 			return HttpService:RequestAsync({{
 				Url = BRIDGE_URL .. "/sync-project",
-				Method = "GET"
+				Method = "GET",
+				Headers = {{ ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 			}})
 		end)
 		if not ok or resp.StatusCode ~= 200 then
@@ -484,7 +487,8 @@ autoWatchBtn.MouseButton1Click:Connect(function()
 				local ok, resp = pcall(function()
 					return HttpService:RequestAsync({{
 						Url = BRIDGE_URL .. "/poll-sync?since=" .. tostring(lastSyncRevision),
-						Method = "GET"
+						Method = "GET",
+						Headers = {{ ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 					}})
 				end)
 				if ok and resp.StatusCode == 200 then
@@ -539,7 +543,7 @@ exportBtn.MouseButton1Click:Connect(function()
 			return HttpService:RequestAsync({{
 				Url = BRIDGE_URL .. "/export-scripts",
 				Method = "POST",
-				Headers = {{ ["Content-Type"] = "application/json" }},
+				Headers = {{ ["Content-Type"] = "application/json", ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 				Body = HttpService:JSONEncode(payload)
 			}})
 		end)
@@ -853,7 +857,7 @@ local function handleRpcCommand(cmd)
 		end
 		local removedPath = instancePath(target)
 		local rec = ChangeHistoryService:TryBeginRecording("Linblox MCP delete_instance")
-		target:Destroy()
+		target.Parent = nil -- Destroy() locks the parent, so Undo could not bring it back
 		if rec then ChangeHistoryService:FinishRecording(rec, Enum.FinishRecordingOperation.Commit) end
 		return true, {{ deleted = removedPath }}, nil
 
@@ -1213,7 +1217,7 @@ task.spawn(function()
 				HttpService:RequestAsync({{
 					Url = BRIDGE_URL .. "/studio/logs",
 					Method = "POST",
-					Headers = {{ ["Content-Type"] = "application/json" }},
+					Headers = {{ ["Content-Type"] = "application/json", ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 					Body = HttpService:JSONEncode({{ entries = batch }}),
 				}})
 			end)
@@ -1222,12 +1226,14 @@ task.spawn(function()
 end)
 
 -- Long-polling RPC loop (auto-starts so external MCP agents work without manual clicking)
+local pollPath = game:GetService("RunService"):IsRunning() and "/studio/poll?session=play" or "/studio/poll"
 task.spawn(function()
 	while pluginAlive do
 		local ok, resp = pcall(function()
 			return HttpService:RequestAsync({{
-				Url = BRIDGE_URL .. "/studio/poll",
+				Url = BRIDGE_URL .. pollPath,
 				Method = "GET",
+				Headers = {{ ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 			}})
 		end)
 		if not pluginAlive then break end
@@ -1246,7 +1252,7 @@ task.spawn(function()
 					HttpService:RequestAsync({{
 						Url = BRIDGE_URL .. "/studio/result",
 						Method = "POST",
-						Headers = {{ ["Content-Type"] = "application/json" }},
+						Headers = {{ ["Content-Type"] = "application/json", ["X-Linblox-Token"] = BRIDGE_TOKEN }},
 						Body = HttpService:JSONEncode(resultBody),
 					}})
 				end)
@@ -1273,10 +1279,18 @@ mod tests {
         let local = paths.prefix_dir.join("drive_c/users/someone/AppData/Local");
         fs::create_dir_all(&local).unwrap();
 
+        paths.bridge_token_file = root.join("bridge-token");
         install_studio_ai_plugin(&paths, 44871).unwrap();
+        let token = crate::bridge::load_or_create_bridge_token(&paths).unwrap();
 
         let copy = fs::read_to_string(local.join("Roblox/Plugins/LinbloxAI.rbxmx")).unwrap();
         assert!(copy.contains("http://localhost:44871"));
+        assert!(copy.contains(&token), "plugin must carry this install's token");
+        assert_eq!(
+            copy.matches("HttpService:RequestAsync(").count(),
+            copy.matches("[\"X-Linblox-Token\"] = BRIDGE_TOKEN").count(),
+            "every bridge request must send the token"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

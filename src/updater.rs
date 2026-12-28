@@ -289,6 +289,17 @@ fn report(cb: &Option<ProgressCallback>, stage: &str, detail: &str, fraction: f6
     }
 }
 
+/// Decides whether to tell the user about `tag`, remembering the answer in `marker`.
+pub fn should_announce(marker: &Path, tag: &str, repeat_after: Duration) -> bool {
+    let seen = fs::read_to_string(marker).is_ok_and(|t| t == tag);
+    let age = fs::metadata(marker).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    if seen && age.is_some_and(|age| age < repeat_after) {
+        return false;
+    }
+    let _ = fs::write(marker, tag);
+    true
+}
+
 /// Compares dotted numeric semantic versions (`major.minor.patch`), ignoring optional leading `v` or `-pre` suffixes.
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
     match (parse_semver(current), parse_semver(latest)) {
@@ -322,6 +333,18 @@ fn find_sha256_for_asset(checksums_text: &str, asset_name: &str) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_notice_appears_once_a_day_per_version() {
+        let marker = std::env::temp_dir().join(format!("linblox-notice-{}", std::process::id()));
+        let day = Duration::from_secs(24 * 60 * 60);
+        let first = should_announce(&marker, "v1.0.0", day);
+        let same_day = should_announce(&marker, "v1.0.0", day);
+        let next_day = should_announce(&marker, "v1.0.0", Duration::ZERO);
+        let newer = should_announce(&marker, "v1.1.0", day);
+        let _ = fs::remove_file(&marker);
+        assert_eq!([first, same_day, next_day, newer], [true, false, true, true]);
+    }
 
     #[test]
     fn compares_semver_versions_accurately() {

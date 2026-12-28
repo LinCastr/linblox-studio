@@ -1,14 +1,17 @@
 use crate::ai::generate_blueprint_from_prompt;
 use crate::config::AiSettings;
+use crate::paths::AppPaths;
 use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, GameBlueprint, ScriptSpec};
 use crate::watcher::watch_project_luau_dir;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -19,7 +22,55 @@ use tokio::task::JoinHandle;
 
 const MAX_STUDIO_LOGS: usize = 500;
 const STUDIO_POLL_TIMEOUT_SECS: u64 = 12;
+/// A playtest can close at any moment, and a command handed to it then would be lost.
+pub const PLAYTEST_POLL_TIMEOUT_SECS: u64 = 1;
 const STUDIO_CONNECTED_WINDOW_MS: u64 = 25_000;
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+
+/// Header carrying the per-install secret. Web pages cannot read the secret, and a custom header
+/// makes browsers send a CORS preflight, which the bridge never approves.
+pub const BRIDGE_TOKEN_HEADER: &str = "X-Linblox-Token";
+
+/// Returns this install's bridge secret, creating it (readable only by the user) on first use.
+pub fn load_or_create_bridge_token(paths: &AppPaths) -> Result<String> {
+    let file = &paths.bridge_token_file;
+    if let Some(token) = read_bridge_token(file) {
+        return Ok(token);
+    }
+
+    let mut random = [0u8; 32];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut random))
+        .context("Could not read /dev/urandom")?;
+    let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+
+    let dir = file.parent().context("Bridge token path has no parent")?;
+    fs::create_dir_all(dir)?;
+    let staged = dir.join(format!(".bridge-token-{}-{}", std::process::id(), &token[..8]));
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&staged)
+        .and_then(|mut f| f.write_all(token.as_bytes()))
+        .with_context(|| format!("Could not write {}", staged.display()))?;
+
+    // `hard_link` never overwrites, so processes starting together all end up with the same token.
+    let linked = fs::hard_link(&staged, file);
+    if linked.is_err() && read_bridge_token(file).is_none() {
+        // The file exists but is damaged, or the filesystem has no hard links.
+        fs::rename(&staged, file)
+            .with_context(|| format!("Could not write {}", file.display()))?;
+    }
+    let _ = fs::remove_file(&staged);
+    read_bridge_token(file).with_context(|| format!("Could not read {}", file.display()))
+}
+
+fn read_bridge_token(file: &Path) -> Option<String> {
+    let token = fs::read_to_string(file).ok()?.trim().to_string();
+    (token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StudioCommand {
@@ -50,6 +101,7 @@ pub struct StudioLogEntry {
 #[derive(Debug, Clone)]
 pub struct BridgeState {
     pub ai_settings: Arc<RwLock<AiSettings>>,
+    token: Arc<str>,
     pub active_project_dir: Arc<RwLock<Option<PathBuf>>>,
     pub sync_revision: Arc<AtomicU64>,
     pub latest_blueprint: Arc<RwLock<Option<GameBlueprint>>>,
@@ -62,8 +114,9 @@ pub struct BridgeState {
 }
 
 impl BridgeState {
-    pub fn new(settings: AiSettings, active_project: Option<PathBuf>) -> Self {
+    pub fn new(settings: AiSettings, active_project: Option<PathBuf>, token: &str) -> Self {
         Self {
+            token: token.into(),
             ai_settings: Arc::new(RwLock::new(settings)),
             active_project_dir: Arc::new(RwLock::new(active_project)),
             sync_revision: Arc::new(AtomicU64::new(0)),
@@ -253,7 +306,10 @@ pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
         }
     };
     tracing::info!("Linblox AI & MCP Studio Bridge listening on http://{addr}");
+    serve_bridge(listener, state).await
+}
 
+async fn serve_bridge(listener: TcpListener, state: BridgeState) -> Result<()> {
     // Spawn supervisor that attaches kernel `inotify` watcher whenever `active_project_dir` is set.
     tokio::spawn(supervise_inotify_watcher(state.clone()));
 
@@ -269,13 +325,14 @@ pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
 }
 
 /// Attempts to notify an already-running bridge instance on `port` to switch its active watched project.
-pub async fn set_remote_active_project(port: u16, project_dir: &PathBuf) -> Result<()> {
+pub async fn set_remote_active_project(port: u16, token: &str, project_dir: &PathBuf) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;
     let url = format!("http://127.0.0.1:{port}/active-project");
     let resp = client
         .post(&url)
+        .header(BRIDGE_TOKEN_HEADER, token)
         .json(&json!({ "project_dir": project_dir.to_string_lossy() }))
         .send()
         .await?;
@@ -320,7 +377,7 @@ async fn supervise_inotify_watcher(state: BridgeState) {
 }
 
 async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<()> {
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buf = vec![0u8; MAX_HEADER_BYTES];
     let mut total = 0usize;
     let header_end;
 
@@ -335,7 +392,7 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             break;
         }
         if total >= buf.len() {
-            buf.resize(buf.len() * 2, 0);
+            return Ok(());
         }
     }
 
@@ -346,15 +403,17 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
     let raw_target = parts.next().unwrap_or("/");
     let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
 
-    let content_length = header_str
-        .lines()
-        .find_map(|line| {
-            let lower = line.to_ascii_lowercase();
-            lower
-                .strip_prefix("content-length:")
-                .and_then(|v| v.trim().parse::<usize>().ok())
-        })
+    if header_value(&header_str, BRIDGE_TOKEN_HEADER) != Some(&*state.token) {
+        let hint = json!({ "error": "Missing or wrong bridge token. Restart Roblox Studio through Linblox Studio to reload its plugin." });
+        return write_json_response(&mut stream, 401, &hint.to_string()).await;
+    }
+
+    let content_length = header_value(&header_str, "Content-Length")
+        .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0);
+    if content_length > MAX_BODY_BYTES {
+        return write_json_response(&mut stream, 413, r#"{"error":"request too large"}"#).await;
+    }
 
     let expected_total = header_end + content_length;
     if buf.len() < expected_total {
@@ -411,9 +470,13 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             write_json_response(&mut stream, 200, &payload.to_string()).await?;
         }
         ("GET", "/studio/poll") => {
-            let cmd = state
-                .poll_next_command(Duration::from_secs(STUDIO_POLL_TIMEOUT_SECS))
-                .await;
+            let secs = if query == "session=play" { PLAYTEST_POLL_TIMEOUT_SECS } else { STUDIO_POLL_TIMEOUT_SECS };
+            let mut byte = [0u8; 1];
+            let cmd = tokio::select! {
+                cmd = state.poll_next_command(Duration::from_secs(secs)) => cmd,
+                // Nothing else is sent on this connection, so a read ends only when it is closed.
+                _ = stream.read(&mut byte) => return Ok(()),
+            };
             let payload = json!({ "command": cmd });
             write_json_response(&mut stream, 200, &payload.to_string()).await?;
         }
@@ -673,7 +736,7 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                 fs::write(
                     target_dir
                         .join("src/server")
-                        .join(format!("{}.server.luau", s.name)),
+                        .join(format!("{}.server.luau", script_file_stem(&s.name))),
                     s.source,
                 )?;
             }
@@ -681,13 +744,13 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                 fs::write(
                     target_dir
                         .join("src/client")
-                        .join(format!("{}.client.luau", c.name)),
+                        .join(format!("{}.client.luau", script_file_stem(&c.name))),
                     c.source,
                 )?;
             }
             for m in req.shared_modules {
                 fs::write(
-                    target_dir.join("src/shared").join(format!("{}.luau", m.name)),
+                    target_dir.join("src/shared").join(format!("{}.luau", script_file_stem(&m.name))),
                     m.source,
                 )?;
             }
@@ -707,6 +770,18 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
     Ok(())
 }
 
+fn header_value<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().skip(1).find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+/// Studio allows any character in script names; path separators must not leave the project folder.
+fn script_file_stem(name: &str) -> String {
+    name.replace(['/', '\0'], "_")
+}
+
 fn parse_query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -722,7 +797,9 @@ async fn write_json_response(stream: &mut TcpStream, status: u16, body: &str) ->
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
+        401 => "Unauthorized",
         404 => "Not Found",
+        413 => "Payload Too Large",
         504 => "Gateway Timeout",
         _ => "Internal Server Error",
     };
@@ -746,9 +823,134 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 mod tests {
     use super::*;
 
+    const TEST_TOKEN: &str = "test-token";
+
+    async fn start_bridge() -> (String, BridgeState) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let state = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
+        tokio::spawn(serve_bridge(listener, state.clone()));
+        (addr, state)
+    }
+
+    async fn status_of(addr: &str, request: String) -> String {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut buf = vec![0u8; 256];
+        let n = tokio::time::timeout(Duration::from_secs(4), stream.read(&mut buf))
+            .await
+            .expect("bridge should answer promptly")
+            .unwrap();
+        String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or("closed").to_string()
+    }
+
+    #[tokio::test]
+    async fn website_cannot_queue_commands_for_studio() {
+        let (addr, state) = start_bridge().await;
+        let body = r#"{"action":"run_luau","params":{"code":"print(1)"},"timeout_ms":1000}"#;
+        for forged in ["", "X-Linblox-Token: guess\r\n", "X-Linblox-Token:\r\n"] {
+            let request = format!(
+                "POST /rpc HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\nContent-Type: text/plain\r\n{forged}Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            assert_eq!(status_of(&addr, request).await, "401", "forged header: {forged:?}");
+        }
+        assert_eq!(state.next_cmd_id.load(Ordering::SeqCst), 1, "no command may be queued");
+    }
+
+    #[tokio::test]
+    async fn every_route_requires_the_token() {
+        let (addr, _state) = start_bridge().await;
+        for target in ["GET /health", "GET /studio/poll", "GET /studio/logs", "GET /sync-project", "GET /nope"] {
+            let request = format!("{target} HTTP/1.1\r\nHost: {addr}\r\n\r\n");
+            assert_eq!(status_of(&addr, request).await, "401", "{target}");
+        }
+        let request = format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nx-linblox-token: {TEST_TOKEN}\r\n\r\n");
+        assert_eq!(status_of(&addr, request).await, "200");
+    }
+
+    #[tokio::test]
+    async fn a_closed_playtest_does_not_swallow_the_next_command() {
+        let (addr, state) = start_bridge().await;
+        let poll = format!("GET /studio/poll HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\n\r\n");
+        let mut closed = TcpStream::connect(&addr).await.unwrap();
+        closed.write_all(poll.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(closed);
+
+        let mut open = TcpStream::connect(&addr).await.unwrap();
+        open.write_all(poll.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::spawn(async move {
+            let _ = state.execute_studio_rpc("undo".into(), json!({}), Duration::from_secs(3)).await;
+        });
+        let mut buf = vec![0u8; 512];
+        let n = tokio::time::timeout(Duration::from_secs(2), open.read(&mut buf))
+            .await
+            .expect("the open session should get the command")
+            .unwrap();
+        assert!(String::from_utf8_lossy(&buf[..n]).contains("undo"));
+    }
+
+    #[tokio::test]
+    async fn running_playtests_poll_briefly() {
+        let (addr, _state) = start_bridge().await;
+        let request = format!("GET /studio/poll?session=play HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\n\r\n");
+        assert_eq!(status_of(&addr, request).await, "200");
+    }
+
+    #[tokio::test]
+    async fn oversized_body_is_refused_before_allocating() {
+        let (addr, _state) = start_bridge().await;
+        let request = format!(
+            "POST /rpc HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\nContent-Length: {}\r\n\r\n",
+            200 * 1024 * 1024
+        );
+        assert_eq!(status_of(&addr, request).await, "413");
+    }
+
+    #[tokio::test]
+    async fn exported_script_names_stay_inside_the_project() {
+        let (addr, state) = start_bridge().await;
+        let root = std::env::temp_dir().join(format!("linblox-export-{}", std::process::id()));
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        *state.active_project_dir.write().unwrap() = Some(project.clone());
+        let body = r#"{"server_scripts":[{"name":"../../../escaped","source":"x"}]}"#;
+        let request = format!(
+            "POST /export-scripts HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        assert_eq!(status_of(&addr, request).await, "200");
+        let escaped = root.join("escaped.server.luau").exists();
+        let kept = fs::read_dir(project.join("src/server")).unwrap().count();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(!escaped, "script was written outside the project");
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn bridge_token_is_random_private_and_stable() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("linblox-token-{}", std::process::id()));
+        let mut paths = AppPaths::resolve().unwrap();
+        paths.bridge_token_file = root.join("a/bridge-token");
+        let first = load_or_create_bridge_token(&paths).unwrap();
+        let again = load_or_create_bridge_token(&paths).unwrap();
+        let mode = fs::metadata(&paths.bridge_token_file).map(|m| m.permissions().mode() & 0o777);
+        paths.bridge_token_file = root.join("b/bridge-token");
+        let other = load_or_create_bridge_token(&paths).unwrap();
+        let _ = fs::remove_dir_all(&root);
+
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        assert_eq!(first.len(), 64);
+        assert_eq!(mode.unwrap(), 0o600);
+    }
+
     #[tokio::test]
     async fn rpc_command_roundtrip_delivers_result() {
-        let state = BridgeState::new(AiSettings::default(), None);
+        let state = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
         let st_studio = state.clone();
 
         let studio_sim = tokio::spawn(async move {
@@ -778,7 +980,7 @@ mod tests {
 
     #[test]
     fn studio_log_ring_buffer_filters_by_level() {
-        let state = BridgeState::new(AiSettings::default(), None);
+        let state = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
         state.push_studio_logs(vec![
             StudioLogEntry {
                 level: "output".into(),
@@ -800,7 +1002,7 @@ mod tests {
 
     #[tokio::test]
     async fn timed_out_rpc_is_purged_from_pending_queue() {
-        let state = BridgeState::new(AiSettings::default(), None);
+        let state = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
         let err = state
             .execute_studio_rpc(
                 "create_instance".into(),

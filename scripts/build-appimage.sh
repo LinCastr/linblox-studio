@@ -60,12 +60,15 @@ else
 fi
 
 echo "==> Packaging $OUTPUT_APPIMAGE..."
+# An AppImage that is running cannot be overwritten, but it can be replaced.
+NEW_APPIMAGE="$OUTPUT_APPIMAGE.new"
 if [[ "$APPIMAGETOOL" == *.AppImage ]]; then
-  ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$OUTPUT_APPIMAGE"
+  ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$NEW_APPIMAGE"
 else
-  ARCH=x86_64 "$APPIMAGETOOL" --no-appstream "$APPDIR" "$OUTPUT_APPIMAGE"
+  ARCH=x86_64 "$APPIMAGETOOL" --no-appstream "$APPDIR" "$NEW_APPIMAGE"
 fi
-chmod +x "$OUTPUT_APPIMAGE"
+chmod +x "$NEW_APPIMAGE"
+mv -f "$NEW_APPIMAGE" "$OUTPUT_APPIMAGE"
 
 echo "==> AppImage ready:"
 ls -lh "$OUTPUT_APPIMAGE"

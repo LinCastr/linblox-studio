@@ -1,7 +1,7 @@
 use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, Renderer, WineSource};
 use crate::gpu::{detect_gpus, gpu_env_overrides, select_gpu};
-use crate::paths::{linux_to_wine_path, AppPaths};
+use crate::paths::{create_private, linux_to_wine_path, AppPaths};
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -426,16 +426,19 @@ pub async fn prepare_prefix(
     // and native VC++ runtime overrides matching Kombucha) on both new and existing prefixes.
     apply_studio_registry_fixes(bins, &env).await;
 
-    // Set non-LIVE Studio channel registry key if specified.
-    let ch = config.channel.trim();
-    if !ch.is_empty() && !ch.eq_ignore_ascii_case("LIVE") {
-        let _ = reg_add(
-            bins,
+    // Undo the channel override written by older releases so Studio follows LIVE again.
+    if config.has_legacy_channel_override() {
+        let _ = run_wine_tool(
+            &bins.wine,
+            &[
+                "reg",
+                "delete",
+                r"HKCU\Software\ROBLOX Corporation\Environments\RobloxStudio\Channel",
+                "/v",
+                "www.roblox.com",
+                "/f",
+            ],
             &env,
-            r"HKCU\Software\ROBLOX Corporation\Environments\RobloxStudio\Channel",
-            "www.roblox.com",
-            "REG_SZ",
-            ch,
         )
         .await;
     }
@@ -667,7 +670,8 @@ pub fn spawn_studio_process(
     } else {
         paths.logs_dir.join("studio-latest.log")
     };
-    let log_file = File::create(&log_path)?;
+    // Logs hold login links and account ids.
+    let log_file = create_private(&log_path)?;
     let log_err = log_file.try_clone()?;
 
     let mut cmd = Command::new(&bins.wine);
@@ -700,6 +704,10 @@ pub fn spawn_studio_process(
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::from(log_file));
     cmd.stderr(Stdio::from(log_err));
+
+    if config.hyprland_tile_studio && !is_auth_callback {
+        crate::hyprland::tile_studio_in_background();
+    }
 
     let child = cmd
         .spawn()

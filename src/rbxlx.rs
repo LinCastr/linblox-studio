@@ -254,6 +254,7 @@ impl GameBlueprint {
                 "  <Item class=\"Lighting\" referent=\"{r}\">\n",
                 "    <Properties>\n",
                 "      <string name=\"Name\">Lighting</string>\n",
+                "      <token name=\"Technology\">3</token>\n", // ShadowMap
                 "      <float name=\"Brightness\">{b:.2}</float>\n",
                 "      <float name=\"ClockTime\">{ct:.2}</float>\n",
                 "      <Color3 name=\"Ambient\"><R>{ar:.4}</R><G>{ag:.4}</G><B>{ab:.4}</B></Color3>\n",
@@ -779,6 +780,14 @@ fn safe_script_filename(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_places_set_a_current_lighting_technology() {
+        // Without it Studio opens a migration notice that blocks Play until it is dismissed.
+        let xml = GameBlueprint::default().to_rbxlx_xml();
+        assert!(xml.contains("<token name=\"Technology\">3</token>"));
+    }
+
 
     #[test]
     fn generates_valid_rbxlx_xml_with_services_and_scripts() {

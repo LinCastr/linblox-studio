@@ -1,4 +1,4 @@
-use crate::paths::AppPaths;
+use crate::paths::{write_private, AppPaths};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -129,16 +129,22 @@ impl Default for AiSettings {
     }
 }
 
+const SETTINGS_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
+    /// 0 when the file was saved by a release that did not have this field.
+    #[serde(default)]
+    pub settings_version: u32,
     pub renderer: Renderer,
     pub dxvk_version: String,
     pub gpu_mode: String,
     pub wine_source: WineSource,
     pub custom_wine_root: String,
-    pub channel: String,
-    pub forced_version: String,
+    /// Channel saved by older releases. Read only to undo its Wine registry override; never written back.
+    #[serde(rename = "channel", skip_serializing)]
+    pub legacy_channel: String,
     pub virtual_desktop: bool,
     pub virtual_desktop_res: String,
     pub dpi_scale: Option<u32>,
@@ -146,6 +152,10 @@ pub struct AppConfig {
     pub debug_logs: bool,
     pub auto_check_updates: bool,
     pub wine_wayland: bool,
+    /// Tile Studio when it opens on Hyprland, so it does not cover the browser used to log in.
+    pub hyprland_tile_studio: bool,
+    /// Close the browser's authorization tab on Hyprland once Studio has received the login.
+    pub hyprland_close_login_tab: bool,
     pub studio_dark_theme: bool,
     pub ai: AiSettings,
     pub env: BTreeMap<String, String>,
@@ -155,18 +165,15 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            settings_version: SETTINGS_VERSION,
             renderer: Renderer::Dxvk,
             dxvk_version: "3.2".to_string(),
             gpu_mode: "auto".to_string(),
-            // Prefer system Wine: the Kombucha build is 64-bit only and cannot run 32-bit installers.
-            wine_source: if crate::wine::WineBins::from_system().is_ok() {
-                WineSource::System
-            } else {
-                WineSource::Kombucha
-            },
+            // Not system Wine: 11.23 draws the device toolbar that Studio keeps in a hidden panel,
+            // so it flickers over the 3D view.
+            wine_source: WineSource::Kombucha,
             custom_wine_root: String::new(),
-            channel: String::new(),
-            forced_version: String::new(),
+            legacy_channel: String::new(),
             virtual_desktop: false,
             virtual_desktop_res: "1920x1080".to_string(),
             dpi_scale: None,
@@ -174,6 +181,8 @@ impl Default for AppConfig {
             debug_logs: false,
             auto_check_updates: true,
             wine_wayland: false,
+            hyprland_tile_studio: true,
+            hyprland_close_login_tab: true,
             studio_dark_theme: true,
             ai: AiSettings::default(),
             env: BTreeMap::new(),
@@ -189,8 +198,17 @@ impl AppConfig {
         }
         let raw = fs::read_to_string(&paths.config_file)
             .with_context(|| format!("Failed to read {}", paths.config_file.display()))?;
-        let cfg: Self = toml::from_str(&raw)
-            .with_context(|| format!("Failed to parse TOML in {}", paths.config_file.display()))?;
+        Self::from_toml(&raw)
+            .with_context(|| format!("Failed to parse TOML in {}", paths.config_file.display()))
+    }
+
+    fn from_toml(raw: &str) -> Result<Self> {
+        let mut cfg: Self = toml::from_str(raw)?;
+        // Releases up to 0.9.1 saved system Wine without asking, and it makes Studio flicker.
+        if cfg.settings_version < SETTINGS_VERSION && cfg.wine_source == WineSource::System {
+            cfg.wine_source = WineSource::Kombucha;
+        }
+        cfg.settings_version = SETTINGS_VERSION;
         Ok(cfg)
     }
 
@@ -199,9 +217,15 @@ impl AppConfig {
             fs::create_dir_all(parent)?;
         }
         let raw = toml::to_string_pretty(self).context("Failed to serialize config to TOML")?;
-        fs::write(&paths.config_file, raw)
+        write_private(&paths.config_file, &raw)
             .with_context(|| format!("Failed to write {}", paths.config_file.display()))?;
         Ok(())
+    }
+
+    /// True when an older release pointed Studio at a non-LIVE channel in the Wine registry.
+    pub fn has_legacy_channel_override(&self) -> bool {
+        let ch = self.legacy_channel.trim();
+        !ch.is_empty() && !ch.eq_ignore_ascii_case("LIVE")
     }
 
     /// Computes the effective `ClientAppSettings.json` FFlags map combining renderer flags,
@@ -270,6 +294,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn system_wine_saved_by_older_releases_is_replaced_once() {
+        let old = AppConfig::from_toml("wine_source = \"system\"\nunlock_fps = false\n").unwrap();
+        assert_eq!(old.wine_source, WineSource::Kombucha);
+        assert!(!old.unlock_fps, "other settings are kept");
+
+        // Choosing system Wine in this release must survive saving and loading.
+        let mut chosen = old;
+        chosen.wine_source = WineSource::System;
+        let saved = toml::to_string_pretty(&chosen).unwrap();
+        assert_eq!(AppConfig::from_toml(&saved).unwrap().wine_source, WineSource::System);
+
+        let custom = AppConfig::from_toml("wine_source = \"custom\"\n").unwrap();
+        assert_eq!(custom.wine_source, WineSource::Custom);
+    }
+
+    #[test]
+    fn studio_wine_is_the_default_even_when_system_wine_exists() {
+        // System Wine draws Studio's hidden device toolbar over the 3D view, which flickers.
+        assert_eq!(AppConfig::default().wine_source, WineSource::Kombucha);
+    }
+
+
+    #[test]
     fn effective_fflags_sets_renderer_and_preserves_overrides() {
         let mut cfg = AppConfig::default();
         cfg.renderer = Renderer::Dxvk;
@@ -281,5 +328,18 @@ mod tests {
         assert_eq!(flags.get("FFlagDebugGraphicsPreferD3D11"), Some(&serde_json::json!(true)));
         assert_eq!(flags.get("FFlagDebugGraphicsDisableVulkan"), Some(&serde_json::json!(true)));
         assert_eq!(flags.get("DFIntTaskSchedulerTargetFps"), Some(&serde_json::json!(144)));
+    }
+
+    #[test]
+    fn legacy_channel_and_forced_version_are_dropped_from_config() {
+        let legacy = "channel = \"zbeta\"\nforced_version = \"version-0123456789abcdef\"\nunlock_fps = false\n";
+        let cfg: AppConfig = toml::from_str(legacy).expect("older configs must still load");
+        assert!(!cfg.unlock_fps, "unrelated settings must survive");
+        assert!(cfg.has_legacy_channel_override());
+        assert!(!AppConfig::default().has_legacy_channel_override());
+
+        let saved = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!saved.contains("channel"), "channel must not be persisted:\n{saved}");
+        assert!(!saved.contains("forced_version"), "forced_version must not be persisted:\n{saved}");
     }
 }

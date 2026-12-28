@@ -1,0 +1,52 @@
+name: Something doesn't work
+description: Report a problem with Linblox Studio
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping. Check the [troubleshooting table](https://github.com/LinCastr/linblox-studio#if-something-goes-wrong) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: System details
+      description: Paste the output of `linblox-studio status` (or `./Linblox-Studio-x86_64.AppImage status`). It lists your folders, so replace your user name if you prefer.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution and version
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and session
+      placeholder: GNOME on Wayland
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Install command
+        - AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: In the settings window, open FFlags & Logs, press Load studio-latest.log and then Copy Logs. Copy Logs removes login data and your user name, but read the text before posting. Never post cookies, login links or API keys.
+      render: text
