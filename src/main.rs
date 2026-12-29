@@ -19,6 +19,7 @@ mod paths;
 mod plugin;
 mod prefabs;
 mod rbxlx;
+mod rojo;
 mod stuck_buttons;
 mod updater;
 mod watcher;
@@ -72,7 +73,7 @@ enum Commands {
     Gui,
     /// Automatically install/update Roblox Studio + DXVK + AI Plugin and launch RobloxStudioBeta.exe
     Launch {
-        /// Optional place file (.rbxl/.rbxlx), model, or `roblox-studio:` / `roblox-studio-auth:` URI
+        /// Optional place file (.rbxl/.rbxlx), Rojo project (folder or GitHub link), or `roblox-studio:` / `roblox-studio-auth:` URI
         #[arg(trailing_var_arg = true)]
         args: Vec<String>,
     },
@@ -456,6 +457,11 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
         }
     };
     let mut started = std::time::Instant::now();
+    // Kept until Studio closes: dropping it stops the sync.
+    let _sync = args
+        .first()
+        .and_then(|a| rojo::Source::parse(a))
+        .and_then(|source| start_sync(paths, &source, from_terminal));
     if is_auth && config.hyprland_close_login_tab {
         // Leave the page a moment to finish handing the login over.
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -508,6 +514,35 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
         break;
     }
     Ok(())
+}
+
+fn start_sync(
+    paths: &AppPaths,
+    source: &rojo::Source,
+    from_terminal: bool,
+) -> Option<rojo::Server> {
+    let folder = source.folder(paths);
+    let (summary, body, server) = match rojo::serve(paths, source) {
+        Ok(server) => (
+            "Your project is open",
+            format!(
+                "In Studio, press Connect in the Rojo message. Then every script you save in {} goes to Studio.",
+                folder.display()
+            ),
+            Some(server),
+        ),
+        Err(e) => (
+            "Your project is open, but its scripts are not syncing",
+            format!("{e:#}"),
+            None,
+        ),
+    };
+    if from_terminal {
+        println!("{summary}. {body}");
+    } else {
+        notify::notify(summary, &body);
+    }
+    server
 }
 
 /// Saves the log if Studio crashed, and tells whether it did.

@@ -3,6 +3,7 @@ use crate::config::{AppConfig, InstallState};
 use crate::dxvk::{ensure_dxvk_installed, remove_local_dxvk_dlls};
 use crate::paths::AppPaths;
 use crate::plugin::install_studio_ai_plugin;
+use crate::rojo::{self, Source};
 use crate::wine::{prepare_prefix, resolve_wine_bins, spawn_studio_process, WineBins};
 use anyhow::Result;
 use std::time::Duration;
@@ -122,6 +123,13 @@ pub async fn bootstrap_and_launch(
         }
     }
 
+    let mut args = args.to_vec();
+    if let Some(source) = args.first().and_then(|a| Source::parse(a)) {
+        let client = build_http_client()?;
+        let place = rojo::prepare(&client, paths, &source, on_progress.clone()).await?;
+        args[0] = place.to_string_lossy().into_owned();
+    }
+
     let outcome = bootstrap_studio(paths, config, false, on_progress.clone()).await?;
     if let Some(cb) = &on_progress {
         cb(ProgressEvent {
@@ -131,5 +139,5 @@ pub async fn bootstrap_and_launch(
         });
     }
 
-    spawn_studio_process(&outcome.wine_bins, paths, config, &outcome.guid, args)
+    spawn_studio_process(&outcome.wine_bins, paths, config, &outcome.guid, &args)
 }

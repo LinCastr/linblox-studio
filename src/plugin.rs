@@ -31,20 +31,9 @@ pub fn install_studio_ai_plugin(paths: &AppPaths, bridge_port: u16) -> Result<Pa
         src = safe_source,
     );
 
-    write_private(&plugin_path, &rbxmx)?;
-
-    // Studio's `PluginsDir` setting can point at the prefix's own AppData instead of the
-    // redirected one, so every Wine user that has a Local AppData gets a copy too.
-    if let Ok(users) = fs::read_dir(paths.prefix_dir.join("drive_c").join("users")) {
-        for user in users.flatten() {
-            let local = user.path().join("AppData").join("Local");
-            if user.file_name() == "Public" || user.file_name() == "Default" || !local.is_dir() {
-                continue;
-            }
-            let dir = local.join("Roblox").join("Plugins");
-            fs::create_dir_all(&dir)?;
-            write_private(&dir.join("LinbloxAI.rbxmx"), &rbxmx)?;
-        }
+    for dir in paths.studio_plugin_dirs() {
+        fs::create_dir_all(&dir)?;
+        write_private(&dir.join("LinbloxAI.rbxmx"), &rbxmx)?;
     }
     Ok(plugin_path)
 }

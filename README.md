@@ -41,6 +41,14 @@ Remove it with `sudo pacman -R linblox-studio` or `sudo dnf remove linblox-studi
 
 Clicking the icon always opens Roblox Studio directly. For graphics, Wine and AI settings, right-click the icon and choose **Open Linblox Studio Settings & AI Creator**.
 
+### Open a project from GitHub
+
+If your game's code is in a repository that uses [Rojo](https://rojo.space), open the settings, paste the link in **Open a Project from GitHub** and press **Open Project**. You can also run `linblox-studio launch https://github.com/user/game`, or use a folder instead of a link.
+
+Linblox Studio downloads the project to `LinbloxProjects` in your documents folder, builds the place, installs Rojo and its plugin, and opens Studio. Press **Connect** in the Rojo message inside Studio, and every script you save on your computer goes to the game. For private repositories, sign in once with GitHub's own tool: `gh auth login`.
+
+The place is built only the first time. After that the file is yours, so what you build in Studio and save stays there.
+
 ### Connect an AI assistant (optional)
 
 Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. They can change your game, so save a copy first. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.

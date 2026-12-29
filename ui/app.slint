@@ -135,6 +135,8 @@ export component AppWindow inherits Window {
     callback launch-studio();
     callback install-studio();
     callback open-place-file();
+    callback open-rojo-project(string);
+    callback choose-rojo-folder();
     callback refresh-cdn();
 
     // Callbacks — AI Studio
@@ -413,6 +415,29 @@ export component AppWindow inherits Window {
                                 label: "Open .rbxl / .rbxlx";
                                 enabled: !root.busy;
                                 clicked => { root.open-place-file(); }
+                            }
+                        }
+                    }
+
+                    SectionCard {
+                        title: "Open a Project from GitHub";
+                        subtitle: "Paste the link of a repository that uses Rojo. Scripts you save on your computer go straight to Studio.";
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            project-link := LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "https://github.com/user/game";
+                                accepted(text) => { root.open-rojo-project(text); }
+                            }
+                            PrimaryButton {
+                                label: "Open Project";
+                                enabled: project-link.text != "";
+                                clicked => { root.open-rojo-project(project-link.text); }
+                            }
+                            SecondaryButton {
+                                label: "Choose Folder";
+                                clicked => { root.choose-rojo-folder(); }
                             }
                         }
                     }

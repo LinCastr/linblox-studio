@@ -14,6 +14,7 @@ use crate::paths::{runs_from_package, self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
+use crate::rojo::Source;
 use crate::updater::{self, UpdateInfo};
 use crate::wine::{
     install_bundled_webview2, kill_wineserver, reset_studio_auth_cache, resolve_local_wine_bins,
@@ -242,6 +243,28 @@ fn wire_dashboard_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                 if let Some(handle) = picked {
                     let path_str = handle.path().to_string_lossy().to_string();
                     run_studio_task(ui_weak, &rt_inner, &shared, true, vec![path_str]);
+                }
+            });
+        });
+    }
+
+    // Open a Rojo project from a GitHub link or a folder
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_open_rojo_project(move |link| open_rojo_project(&ui_weak, &link));
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let rt = rt.clone();
+        ui.on_choose_rojo_folder(move || {
+            let ui_weak = ui_weak.clone();
+            rt.spawn(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .set_title("Choose the project folder")
+                    .pick_folder()
+                    .await;
+                if let Some(folder) = picked {
+                    open_rojo_project(&ui_weak, &folder.path().to_string_lossy());
                 }
             });
         });
@@ -1441,6 +1464,36 @@ fn run_studio_task(
                 &format!("{e:#}"),
             ),
         }
+    });
+}
+
+/// Opens the project like the app icon does, in a process that lives as long as Studio and keeps
+/// syncing after this window is closed.
+fn open_rojo_project(ui_weak: &Weak<AppWindow>, link: &str) {
+    let result = if Source::parse(link).is_none() {
+        Err("This is not a GitHub repository or a folder with a Rojo project.".to_string())
+    } else {
+        self_executable_path()
+            .and_then(|exe| {
+                Command::new(exe)
+                    .args(["launch", "--", link.trim()])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(Into::into)
+            })
+            .map_err(|e| format!("Could not open the project: {e:#}"))
+    };
+    let (message, failed) = match result {
+        Ok(_) => (
+            "Opening the project. Studio will appear in a moment.".to_string(),
+            false,
+        ),
+        Err(message) => (message, true),
+    };
+    update_ui(ui_weak, move |w| {
+        append_log(&w, &message);
+        show_toast(&w, &message, failed);
     });
 }
 

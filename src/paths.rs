@@ -85,6 +85,21 @@ impl AppPaths {
         Ok(())
     }
 
+    /// Every folder where Studio may look for local plugins. Its `PluginsDir` setting can point at the
+    /// prefix's own AppData instead of the redirected one, so each Wine user with a Local AppData counts.
+    pub fn studio_plugin_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = vec![self.studio_plugins_dir.clone()];
+        let users = fs::read_dir(self.prefix_dir.join("drive_c").join("users"));
+        for user in users.into_iter().flatten().flatten() {
+            let local = user.path().join("AppData").join("Local");
+            if user.file_name() == "Public" || user.file_name() == "Default" || !local.is_dir() {
+                continue;
+            }
+            dirs.push(local.join("Roblox").join("Plugins"));
+        }
+        dirs
+    }
+
     pub fn version_dir(&self, guid: &str) -> PathBuf {
         self.versions_dir.join(guid)
     }
