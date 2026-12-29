@@ -13,11 +13,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: status
+    id: diagnostics
     attributes:
-      label: System details
-      description: Paste the output of `linblox-studio status` (or `./Linblox-Studio-x86_64.AppImage status`). It lists your folders, so replace your user name if you prefer.
-      render: text
+      label: Diagnostics file
+      description: In the settings window, open FFlags & Logs and press Save Diagnostics File, or run `linblox-studio diagnostics`. Drag the ZIP here. It leaves out login data, API keys and your user name, but take a look before you post it. If Linblox Studio doesn't open at all, paste what the terminal shows instead.
     validations:
       required: true
   - type: input
@@ -44,9 +43,3 @@ body:
         - Built from source
     validations:
       required: true
-  - type: textarea
-    id: logs
-    attributes:
-      label: Logs
-      description: In the settings window, open FFlags & Logs, press Load studio-latest.log and then Copy Logs. Copy Logs removes login data and your user name, but read the text before posting. Never post cookies, login links or API keys.
-      render: text

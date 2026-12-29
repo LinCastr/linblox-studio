@@ -6,6 +6,7 @@ use crate::config::{AiProvider, AppConfig, InstallState, Renderer, WineSource};
 use crate::desktop::{
     ensure_desktop_integration, install_desktop_integration, is_desktop_registered,
 };
+use crate::diagnostics;
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
 use crate::logs::{read_log_tail, redact};
 use crate::mcp::send_hyprland_shortcut;
@@ -1322,6 +1323,32 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                 }
                 Err(e) => show_toast(&w, &format!("Could not read studio-latest.log: {e}"), true),
             }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let shared = shared.clone();
+        ui.on_save_diagnostics(move || {
+            let ui_weak = ui_weak.clone();
+            let paths = shared.paths.clone();
+            let config = shared.config.lock().unwrap().clone();
+            // Asking Wine for its version can take a few seconds.
+            std::thread::spawn(move || {
+                let folder = diagnostics::default_folder(&paths);
+                let saved = diagnostics::save(&paths, &config, &folder);
+                if saved.is_ok() {
+                    let _ = Command::new("xdg-open").arg(&folder).spawn();
+                }
+                update_ui(&ui_weak, move |w| match saved {
+                    Ok(file) => {
+                        let msg = format!("Saved {}. Attach it to your report.", file.display());
+                        append_log(&w, &msg);
+                        show_toast(&w, &msg, false);
+                    }
+                    Err(e) => show_toast(&w, &format!("Could not save the file: {e:#}"), true),
+                });
+            });
         });
     }
 

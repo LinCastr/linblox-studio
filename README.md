@@ -46,7 +46,7 @@ Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. T
 | Studio is stuck or won't reopen | **Settings & Wine → Kill Wineserver**. Save your work first: this closes Studio. |
 | Flickering or a black window | **Settings & Wine**: choose **Patched Studio Wine**. If it continues, try another renderer or graphics card |
 
-Still broken? [Report it](https://github.com/LinCastr/linblox-studio/issues/new/choose) and include your logs from **FFlags & Logs → Load studio-latest.log → Copy Logs**. **Copy Logs** removes login data, e-mails and your user name, but read the text before posting it.
+Still broken? Open **FFlags & Logs** in the settings and press **Save Diagnostics File** (or run `linblox-studio diagnostics`). Then [report the problem](https://github.com/LinCastr/linblox-studio/issues/new/choose) and attach the file. It has your system details, settings and recent logs, without login data, API keys, your user name or what your game printed. File and folder names can still appear, so take a look before you post it.
 
 ## Known limitations
 

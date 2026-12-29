@@ -5,6 +5,7 @@ mod camera;
 mod cdn;
 mod config;
 mod desktop;
+mod diagnostics;
 mod dxvk;
 mod gpu;
 mod gui;
@@ -99,6 +100,8 @@ enum Commands {
     },
     /// Show live CDN Studio version, installed build, AI config, detected GPUs, and Wine version
     Status,
+    /// Save a ZIP with system details and logs, without login data, to attach to a problem report
+    Diagnostics,
     /// Install `.desktop` entry, SVG icon, `.rbxl` MIME types, and `roblox-studio-auth://` login handler
     DesktopInstall,
     /// Open `winecfg` inside the Studio Wine prefix
@@ -334,6 +337,11 @@ fn main() -> Result<()> {
             }
         }
         Commands::Status => rt.block_on(print_status(&paths, &config)),
+        Commands::Diagnostics => {
+            let folder = diagnostics::default_folder(&paths);
+            println!("{}", diagnostics::save(&paths, &config, &folder)?.display());
+            Ok(())
+        }
         Commands::DesktopInstall => {
             let exe = self_executable_path()?;
             let path = install_desktop_integration(&exe)?;

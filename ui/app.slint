@@ -168,6 +168,7 @@ export component AppWindow inherits Window {
     callback load-studio-log();
     callback clear-logs();
     callback copy-logs();
+    callback save-diagnostics();
 
     // Callbacks — Live Workspace
     callback ws-refresh-tree();
@@ -953,6 +954,10 @@ export component AppWindow inherits Window {
                             SecondaryButton {
                                 label: "Clear Logs";
                                 clicked => { root.clear-logs(); }
+                            }
+                            PrimaryButton {
+                                label: "Save Diagnostics File";
+                                clicked => { root.save-diagnostics(); }
                             }
                         }
                     }
