@@ -11,7 +11,7 @@ MimeType=application/x-roblox-place;application/x-roblox-model;x-scheme-handler/
 StartupNotify=true
 StartupWMClass=robloxstudiobeta.exe
 Actions=Manager;
-X-AppImage-Version=0.9.2
+X-AppImage-Version=0.9.3
 
 [Desktop Action Manager]
 Name=Open Linblox Studio Settings & AI Creator
