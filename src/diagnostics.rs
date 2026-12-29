@@ -1,6 +1,7 @@
 //! Packs what is needed to investigate a problem into one ZIP that is safe to attach to an issue.
 
 use crate::config::{AppConfig, InstallState};
+use crate::crash::CRASH_LOG;
 use crate::gpu::detect_gpus;
 use crate::logs::{read_log_tail, redact, redact_names, without_game_output};
 use crate::paths::AppPaths;
@@ -43,7 +44,7 @@ fn save_as(
         ("report.txt".to_string(), report(paths, config)),
         ("settings.toml".to_string(), shareable_settings(config)?),
     ];
-    for name in ["studio-latest.log", "studio-auth.log"] {
+    for name in ["studio-latest.log", "studio-auth.log", CRASH_LOG] {
         if let Ok(text) = read_log_tail(&paths.logs_dir.join(name), LOG_TAIL) {
             files.push((name.to_string(), text));
         }
@@ -224,6 +225,11 @@ mod tests {
         )
         .unwrap();
         fs::write(
+            paths.logs_dir.join("studio-crash.log"),
+            "vkQueueSubmit2 Exception, token=LEAK5\n",
+        )
+        .unwrap();
+        fs::write(
             studio_logs.join("a_last.log"),
             concat!(
                 "2026-12-29T00:00:00.000Z,1,a,6 [FLog::StudioKeyEvents] open place mariapc\n",
@@ -250,6 +256,7 @@ mod tests {
             "== report.txt",
             "== settings.toml",
             "page fault",
+            "vkQueueSubmit2 Exception",
             "open place",
             "DXVK_HUD = \"fps\"",
         ] {

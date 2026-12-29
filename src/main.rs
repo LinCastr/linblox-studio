@@ -4,6 +4,7 @@ mod bridge;
 mod camera;
 mod cdn;
 mod config;
+mod crash;
 mod desktop;
 mod diagnostics;
 mod display;
@@ -454,7 +455,7 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
             LaunchOutcome::Closed => return Ok(()),
         }
     };
-    let started = std::time::Instant::now();
+    let mut started = std::time::Instant::now();
     if is_auth && config.hyprland_close_login_tab {
         // Leave the page a moment to finish handing the login over.
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -463,15 +464,40 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
     if !is_auth {
         rt.spawn(notify::announce_update(paths.clone(), config.clone()));
     }
-    println!(
-        "✓ Roblox Studio running (PID {}). AI Bridge: http://127.0.0.1:{} | Logs: {}/studio-latest.log",
-        child.id(),
-        config.ai.bridge_port,
-        paths.logs_dir.display()
-    );
-    let status = child.wait()?;
-    if !status.success() {
+    let mut reopened = false;
+    loop {
+        println!(
+            "✓ Roblox Studio running (PID {}). AI Bridge: http://127.0.0.1:{} | Logs: {}/studio-latest.log",
+            child.id(),
+            config.ai.bridge_port,
+            paths.logs_dir.display()
+        );
+        let status = child.wait()?;
+        if status.success() {
+            break;
+        }
         tracing::warn!("Studio exited with status: {status}");
+        if !is_auth
+            && keep_crash_log(paths, status)
+            && crash::should_reopen(started.elapsed(), reopened)
+        {
+            reopened = true;
+            tracing::warn!("Studio crashed while opening. Opening it again.");
+            if !from_terminal {
+                notify::notify(
+                    "Roblox Studio crashed while opening",
+                    "Opening it again. The crash log was saved.",
+                );
+            }
+            match rt.block_on(bootstrap_and_launch(paths, config, args, None)) {
+                Ok(again) => {
+                    child = again;
+                    started = std::time::Instant::now();
+                    continue;
+                }
+                Err(e) => tracing::error!("Could not open Studio again: {e:#}"),
+            }
+        }
         if !from_terminal && !is_auth && started.elapsed().as_secs() < 15 {
             notify::notify(
                 "Roblox Studio closed unexpectedly",
@@ -479,8 +505,23 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
             );
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
+        break;
     }
     Ok(())
+}
+
+/// Saves the log if Studio crashed, and tells whether it did.
+fn keep_crash_log(paths: &AppPaths, status: std::process::ExitStatus) -> bool {
+    let latest = paths.logs_dir.join("studio-latest.log");
+    let log = logs::read_log_tail(&latest, 64 * 1024).unwrap_or_default();
+    if !crash::crashed(status, &log) {
+        return false;
+    }
+    match crash::keep_log(&paths.logs_dir) {
+        Ok(kept) => tracing::warn!("Crash log saved: {}", kept.display()),
+        Err(e) => tracing::warn!("Could not save the crash log: {e}"),
+    }
+    true
 }
 
 fn cli_progress_printer() -> ProgressCallback {
