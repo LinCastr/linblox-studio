@@ -49,7 +49,7 @@ export component AppWindow inherits Window {
 
     // Global busy & progress
     in-out property <bool> busy: false;
-    in-out property <string> progress-stage: "Ready";
+    in-out property <string> progress-stage: @tr("Ready");
     in-out property <string> progress-detail: @tr("Linblox Studio is ready.");
     in-out property <float> progress-value: 0.0;
 
@@ -62,7 +62,7 @@ export component AppWindow inherits Window {
     in-out property <string> app-version: "0.2.0";
     in-out property <bool> update-available: false;
     in-out property <string> update-latest-tag: "";
-    in-out property <string> update-status: "Not checked yet";
+    in-out property <string> update-status: @tr("Not checked yet");
     in-out property <bool> auto-check-updates: true;
     in-out property <int> language-index: 0;
 
@@ -85,23 +85,23 @@ export component AppWindow inherits Window {
     in-out property <string> ws-command-luau: "";
 
     // Dashboard stats
-    in-out property <string> installed-version: "Not installed";
-    in-out property <string> installed-guid: "Click Install or Launch to download";
+    in-out property <string> installed-version: @tr("Not installed");
+    in-out property <string> installed-guid: @tr("Click Install or Launch to download");
     in-out property <bool> studio-installed: false;
-    in-out property <string> live-cdn-version: "Checking CDN...";
+    in-out property <string> live-cdn-version: @tr("Checking CDN...");
     in-out property <string> live-cdn-guid: "";
-    in-out property <string> gpu-summary: "Detecting...";
+    in-out property <string> gpu-summary: @tr("Detecting...");
     in-out property <string> gpu-sub: "";
-    in-out property <string> wine-summary: "Detecting...";
-    in-out property <string> desktop-status: "Not registered";
+    in-out property <string> wine-summary: @tr("Detecting...");
+    in-out property <string> desktop-status: @tr("Not registered");
     in-out property <bool> desktop-registered: false;
 
     // AI Creator state
     in-out property <[string]> ai-providers: [
-        "Instant Game Architect (Built-in)",
-        "Local Ollama LLM",
-        "Google Gemini API",
-        "OpenAI-Compatible API"
+        @tr("Instant Game Architect (Built-in)"),
+        @tr("Local Ollama LLM"),
+        @tr("Google Gemini API"),
+        @tr("OpenAI-Compatible API")
     ];
     in-out property <int> ai-provider-index: 0;
     in-out property <string> ai-model: "architect-v2";
@@ -112,19 +112,19 @@ export component AppWindow inherits Window {
 
     // Settings state
     in-out property <[string]> renderer-options: [
-        "DXVK (D3D11 over Vulkan — Recommended)",
-        "Native Vulkan",
-        "WineD3D (D3D11 over OpenGL)",
-        "OpenGL"
+        @tr("DXVK (D3D11 over Vulkan — Recommended)"),
+        @tr("Native Vulkan"),
+        @tr("WineD3D (D3D11 over OpenGL)"),
+        @tr("OpenGL")
     ];
     in-out property <int> renderer-index: 0;
     in-out property <string> dxvk-version: "3.2";
-    in-out property <[string]> gpu-options: ["Auto (Best Discrete GPU)"];
+    in-out property <[string]> gpu-options: [@tr("Auto (Best Discrete GPU)")];
     in-out property <int> gpu-index: 0;
     in-out property <[string]> wine-source-options: [
-        "System Wine (/usr/bin/wine)",
-        "Patched Studio Wine (Kombucha — Recommended)",
-        "Custom Wine Root Directory"
+        @tr("System Wine (/usr/bin/wine)"),
+        @tr("Patched Studio Wine (Kombucha — Recommended)"),
+        @tr("Custom Wine Root Directory")
     ];
     in-out property <int> wine-source-index: 1;
     in-out property <string> custom-wine-root: "";
@@ -1026,6 +1026,7 @@ export component AppWindow inherits Window {
 
                 // ---------------- TAB 3: FFLAGS & LOGS ----------------
                 if root.active-tab == 3 : VerticalLayout {
+                    alignment: start;
                     padding: 24px;
                     spacing: 18px;
 

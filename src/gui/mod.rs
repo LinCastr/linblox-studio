@@ -8,7 +8,7 @@ use crate::desktop::{
 };
 use crate::diagnostics;
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
-use crate::i18n::{self, t, tf};
+use crate::i18n::{self, error, mark, t, tf};
 use crate::logs::{read_log_tail, redact};
 use crate::mcp::send_hyprland_shortcut;
 use crate::paths::{runs_from_package, self_executable_path, AppPaths};
@@ -74,7 +74,10 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
         ui.set_bridge_label(format!("127.0.0.1:{bridge_port}").into());
         rt.spawn(async move {
             if let Err(e) = run_bridge_server(bridge_port, bs).await {
-                let msg = format!("AI Bridge failed on port {bridge_port}: {e:#}");
+                let msg = tf(
+                    "AI Bridge failed on port {}: {}",
+                    &[&bridge_port, &error(&e)],
+                );
                 update_ui(&ui_weak, move |w| {
                     w.set_bridge_online(false);
                     append_log(&w, &msg);
@@ -140,7 +143,7 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
     refresh_install_status(ui, &shared.paths);
 
     // GPU options & summary
-    let mut gpu_labels: Vec<SharedString> = vec!["Auto (Best Discrete GPU)".into()];
+    let mut gpu_labels: Vec<SharedString> = vec![t("Auto (Best Discrete GPU)").into()];
     let mut selected_gpu_idx: i32 = 0;
     for (idx, card) in shared.gpus.iter().enumerate() {
         gpu_labels.push(format!("[{}] {}", card.pci_slot, card.display_label()).into());
@@ -188,7 +191,7 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
             .into(),
     );
     ui.set_unlock_fps(cfg.unlock_fps);
-    ui.set_affiliation_notice(crate::paths::AFFILIATION_NOTICE.into());
+    ui.set_affiliation_notice(t(crate::paths::AFFILIATION_NOTICE).into());
     ui.set_debug_logs(cfg.debug_logs);
     ui.set_wine_wayland(cfg.wine_wayland);
     ui.set_studio_dark_theme(cfg.studio_dark_theme);
@@ -326,7 +329,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| {
                             w.set_studio_plugin_connected(false);
                             w.set_progress_detail(msg.into());
@@ -389,7 +392,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -422,14 +425,14 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                     .await
                 {
                     Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
-                        show_toast(&w, &format!("Saved script '{path}' to Studio!"), false);
+                        show_toast(&w, &tf("Saved script '{}' to Studio!", &[&path]), false);
                     }),
                     Ok(res) => {
                         let err = res.error.unwrap_or_else(|| "Save failed".into());
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -467,7 +470,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                     .await
                 {
                     Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
-                        show_toast(&w, &format!("Updated {key} on {path}"), false);
+                        show_toast(&w, &tf("Updated {} on {}", &[&key, &path]), false);
                         w.invoke_ws_select_node(path.into());
                     }),
                     Ok(res) => {
@@ -475,7 +478,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -531,7 +534,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                     .await
                 {
                     Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
-                        show_toast(&w, &format!("Created {cls_s} inside {parent}"), false);
+                        show_toast(&w, &tf("Created {} inside {}", &[&cls_s, &parent]), false);
                         w.invoke_ws_refresh_tree();
                     }),
                     Ok(res) => {
@@ -539,7 +542,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -573,7 +576,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         w.set_ws_selected_path("".into());
                         w.set_ws_selected_class("".into());
                         w.set_ws_selected_is_script(false);
-                        show_toast(&w, &format!("Deleted {path} (Ctrl+Z to undo)"), false);
+                        show_toast(&w, &tf("Deleted {} (Ctrl+Z to undo)", &[&path]), false);
                         w.invoke_ws_refresh_tree();
                     }),
                     Ok(res) => {
@@ -581,7 +584,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -650,7 +653,7 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                         update_ui(&ui_weak, move |w| show_toast(&w, &err, true));
                     }
                     Err(e) => {
-                        let msg = format!("{e:#}");
+                        let msg = error(&e);
                         update_ui(&ui_weak, move |w| show_toast(&w, &msg, true));
                     }
                 }
@@ -733,7 +736,11 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             let dispatched = send_hyprland_shortcut(mods, "F5").is_some();
             if let Some(w) = ui_weak.upgrade() {
                 if dispatched {
-                    show_toast(&w, &format!("Sent {act} shortcut to Roblox Studio."), false);
+                    show_toast(
+                        &w,
+                        &tf("Sent {} shortcut to Roblox Studio.", &[&act]),
+                        false,
+                    );
                 } else {
                     show_toast(&w, "Roblox Studio window not found on Hyprland.", true);
                 }
@@ -822,8 +829,8 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
             }
             save_ai_settings_from_ui(&w, &shared);
             w.set_busy(true);
-            w.set_progress_stage("AI Studio".into());
-            w.set_progress_detail("Generating Roblox blueprint & Luau scripts...".into());
+            w.set_progress_stage(t("AI Studio").into());
+            w.set_progress_detail(t("Generating Roblox blueprint & Luau scripts...").into());
             w.set_progress_value(0.25);
 
             let ai_cfg = shared.config.lock().unwrap().ai.clone();
@@ -846,15 +853,15 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
 
                             update_ui(&ui_weak, move |w| {
                                 w.set_busy(false);
-                                w.set_progress_stage("Ready".into());
-                                w.set_progress_detail(format!("Generated '{game_name}'.").into());
+                                w.set_progress_stage(t("Ready").into());
+                                w.set_progress_detail(tf("Generated '{}'.", &[&game_name]).into());
                                 w.set_progress_value(1.0);
                                 refresh_local_projects(&w, &projects_dir_ui);
                                 append_log(
                                     &w,
                                     &format!("Generated project '{game_name}' -> {rbxlx_str}"),
                                 );
-                                show_toast(&w, &format!("Generated '{game_name}'!"), false);
+                                show_toast(&w, &tf("Generated '{}'!", &[&game_name]), false);
                             });
 
                             if launch_after {
@@ -867,13 +874,9 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                 );
                             }
                         }
-                        Err(e) => {
-                            finish_task_error(&ui_weak, "Project save failed", &format!("{e:#}"))
-                        }
+                        Err(e) => finish_task_error(&ui_weak, "Project save failed", &error(&e)),
                     },
-                    Err(e) => {
-                        finish_task_error(&ui_weak, "AI generation failed", &format!("{e:#}"))
-                    }
+                    Err(e) => finish_task_error(&ui_weak, "AI generation failed", &error(&e)),
                 }
             });
         });
@@ -908,7 +911,7 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                     );
                                     show_toast(
                                         &w,
-                                        &format!("Created prefab '{name}', launching Studio..."),
+                                        &tf("Created prefab '{}', launching Studio...", &[&name]),
                                         false,
                                     );
                                 });
@@ -920,12 +923,10 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                     vec![saved.rbxlx_path.to_string_lossy().to_string()],
                                 );
                             }
-                            Err(e) => {
-                                finish_task_error(&ui_weak, "Prefab failed", &format!("{e:#}"))
-                            }
+                            Err(e) => finish_task_error(&ui_weak, "Prefab failed", &error(&e)),
                         }
                     }
-                    Err(e) => finish_task_error(&ui_weak, "Unknown prefab", &format!("{e:#}")),
+                    Err(e) => finish_task_error(&ui_weak, "Unknown prefab", &error(&e)),
                 }
             });
         });
@@ -975,12 +976,12 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                 Ok((bp, out)) => {
                     *shared.bridge.active_project_dir.write().unwrap() = Some(dir);
                     *shared.bridge.latest_blueprint.write().unwrap() = Some(bp.clone());
-                    let msg = format!("Rebuilt '{}' -> {}", bp.name, out.display());
+                    let msg = tf("Rebuilt '{}' -> {}", &[&bp.name, &out.display()]);
                     append_log(&w, &msg);
                     show_toast(&w, &msg, false);
                 }
                 Err(e) => {
-                    let msg = format!("Rebuild failed: {e:#}");
+                    let msg = tf("Rebuild failed: {}", &[&error(&e)]);
                     append_log(&w, &msg);
                     show_toast(&w, &msg, true);
                 }
@@ -996,16 +997,16 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
             match crate::mcp::auto_install_mcp_clients() {
                 Ok(updated) if !updated.is_empty() => {
                     let names: Vec<String> = updated.iter().map(|(n, _)| n.clone()).collect();
-                    let msg = format!("MCP configured for: {}", names.join(", "));
+                    let msg = tf("MCP configured for: {}", &[&names.join(", ")]);
                     append_log(&w, &msg);
                     show_toast(&w, &msg, false);
                 }
                 Ok(_) => {
-                    let msg = "No agent config dirs found (~/.cursor, ~/.claude.json, etc.). Use 'Copy MCP Config JSON' instead.";
+                    let msg = &t("No agent config dirs found (~/.cursor, ~/.claude.json, etc.). Use 'Copy MCP Config JSON' instead.");
                     append_log(&w, msg);
                     show_toast(&w, msg, false);
                 }
-                Err(e) => show_toast(&w, &format!("MCP auto-config failed: {e:#}"), true),
+                Err(e) => show_toast(&w, &tf("MCP auto-config failed: {}", &[&error(&e)]), true),
             }
         });
     }
@@ -1045,7 +1046,11 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                         );
                     }
                 }
-                Err(e) => show_toast(&w, &format!("Failed to build MCP config: {e:#}"), true),
+                Err(e) => show_toast(
+                    &w,
+                    &tf("Failed to build MCP config: {}", &[&error(&e)]),
+                    true,
+                ),
             }
         });
     }
@@ -1094,7 +1099,7 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
             let _ = slint::select_bundled_translation(i18n::window_language(&cfg.language));
 
             if let Err(e) = cfg.save(&shared.paths) {
-                show_toast(&w, &format!("Failed to save config: {e:#}"), true);
+                show_toast(&w, &tf("Failed to save config: {}", &[&error(&e)]), true);
             }
             refresh_gpu_summary(&w, &cfg, &shared.gpus);
             refresh_wine_and_desktop_status(&w, &shared.paths, &cfg);
@@ -1111,11 +1116,18 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                 Ok(path) => {
                     let cfg = shared.config.lock().unwrap().clone();
                     refresh_wine_and_desktop_status(&w, &shared.paths, &cfg);
-                    let msg = format!("Desktop & OAuth handler registered at {}", path.display());
+                    let msg = tf(
+                        "Desktop & OAuth handler registered at {}",
+                        &[&path.display()],
+                    );
                     append_log(&w, &msg);
                     show_toast(&w, &msg, false);
                 }
-                Err(e) => show_toast(&w, &format!("Desktop registration failed: {e:#}"), true),
+                Err(e) => show_toast(
+                    &w,
+                    &tf("Desktop registration failed: {}", &[&error(&e)]),
+                    true,
+                ),
             }
         });
     }
@@ -1128,8 +1140,10 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
         ui.on_install_webview2(move || {
             let Some(w) = ui_weak.upgrade() else { return };
             w.set_busy(true);
-            w.set_progress_stage("WebView2".into());
-            w.set_progress_detail("Installing bundled WebView2 runtime into Wine prefix...".into());
+            w.set_progress_stage(t("WebView2").into());
+            w.set_progress_detail(
+                t("Installing bundled WebView2 runtime into Wine prefix...").into(),
+            );
             w.set_progress_value(0.2);
 
             let cfg = shared.config.lock().unwrap().clone();
@@ -1152,13 +1166,13 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                 match res {
                     Ok(()) => update_ui(&ui_weak, |w| {
                         w.set_busy(false);
-                        w.set_progress_stage("Ready".into());
-                        w.set_progress_detail("WebView2 installation completed.".into());
+                        w.set_progress_stage(t("Ready").into());
+                        w.set_progress_detail(t("WebView2 installation completed.").into());
                         w.set_progress_value(1.0);
                         append_log(&w, "Installed WebView2 runtime into Studio Wine prefix.");
                         show_toast(&w, "WebView2 installed successfully!", false);
                     }),
-                    Err(e) => finish_task_error(&ui_weak, "WebView2 failed", &format!("{e:#}")),
+                    Err(e) => finish_task_error(&ui_weak, "WebView2 failed", &error(&e)),
                 }
             });
         });
@@ -1175,7 +1189,7 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                 .and_then(|bins| spawn_wine_utility(&bins, &shared.paths, &cfg, "winecfg"))
             {
                 Ok(()) => append_log(&w, "Launched winecfg in Studio prefix."),
-                Err(e) => show_toast(&w, &format!("winecfg failed: {e:#}"), true),
+                Err(e) => show_toast(&w, &tf("winecfg failed: {}", &[&error(&e)]), true),
             }
         });
     }
@@ -1191,7 +1205,7 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                 .and_then(|bins| spawn_wine_utility(&bins, &shared.paths, &cfg, "regedit"))
             {
                 Ok(()) => append_log(&w, "Launched regedit in Studio prefix."),
-                Err(e) => show_toast(&w, &format!("regedit failed: {e:#}"), true),
+                Err(e) => show_toast(&w, &tf("regedit failed: {}", &[&error(&e)]), true),
             }
         });
     }
@@ -1216,13 +1230,11 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
             }
             match reset_studio_auth_cache(&shared.paths) {
                 Ok(n) => {
-                    let msg = format!(
-                        "Cleared {n} stale auth/temp entries — reopen Studio and sign in again to publish."
-                    );
+                    let msg = tf("Cleared {} stale auth/temp entries — reopen Studio and sign in again to publish.", &[&n]);
                     append_log(&w, &msg);
                     show_toast(&w, &msg, false);
                 }
-                Err(e) => show_toast(&w, &format!("Reset auth cache failed: {e:#}"), true),
+                Err(e) => show_toast(&w, &tf("Reset auth cache failed: {}", &[&error(&e)]), true),
             }
         });
     }
@@ -1241,7 +1253,7 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
                     append_log(&w, "Terminated Studio Wine prefix processes.");
                     show_toast(&w, "Studio wineserver terminated.", false);
                 }
-                Err(e) => show_toast(&w, &format!("Kill wineserver failed: {e:#}"), true),
+                Err(e) => show_toast(&w, &tf("Kill wineserver failed: {}", &[&error(&e)]), true),
             }
         });
     }
@@ -1281,8 +1293,8 @@ fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shared
 
             if let Some(w) = ui_weak.upgrade() {
                 w.set_busy(true);
-                w.set_progress_stage("Updating App".into());
-                w.set_progress_detail(format!("Downloading {}...", info.tag_name).into());
+                w.set_progress_stage(t("Updating App").into());
+                w.set_progress_detail(tf("Downloading {}...", &[&info.tag_name]).into());
                 w.set_progress_value(0.05);
             }
 
@@ -1296,11 +1308,14 @@ fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shared
                         update_ui(&ui_weak, move |w| {
                             w.set_busy(false);
                             w.set_update_available(false);
-                            w.set_update_status(format!("Updated to {tag} — restart app").into());
-                            w.set_progress_stage("Updated".into());
+                            w.set_update_status(tf("Updated to {} — restart app", &[&tag]).into());
+                            w.set_progress_stage(t("Updated").into());
                             w.set_progress_detail(
-                                format!("Installed {tag} to {path_s}. Restart Linblox Studio.")
-                                    .into(),
+                                tf(
+                                    "Installed {} to {}. Restart Linblox Studio.",
+                                    &[&tag, &path_s],
+                                )
+                                .into(),
                             );
                             w.set_progress_value(1.0);
                             append_log(
@@ -1309,12 +1324,12 @@ fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shared
                             );
                             show_toast(
                                 &w,
-                                &format!("Updated to {tag}! Restart Linblox Studio to apply."),
+                                &tf("Updated to {}! Restart Linblox Studio to apply.", &[&tag]),
                                 false,
                             );
                         });
                     }
-                    Err(e) => finish_task_error(&ui_weak, "App update failed", &format!("{e:#}")),
+                    Err(e) => finish_task_error(&ui_weak, "App update failed", &error(&e)),
                 }
             });
         });
@@ -1333,7 +1348,7 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                     let mut cfg = shared.config.lock().unwrap();
                     cfg.fflags = map;
                     if let Err(e) = cfg.save(&shared.paths) {
-                        show_toast(&w, &format!("Failed to save config: {e:#}"), true);
+                        show_toast(&w, &tf("Failed to save config: {}", &[&error(&e)]), true);
                         return;
                     }
                     let state = InstallState::load(&shared.paths);
@@ -1341,7 +1356,7 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                         let vdir = shared.paths.version_dir(&guid);
                         if vdir.exists() {
                             if let Err(e) = write_fflags(&vdir, Some(&shared.paths.appdata_dir), &cfg) {
-                                show_toast(&w, &format!("Saved config, but failed to write ClientAppSettings.json: {e:#}"), true);
+                                show_toast(&w, &tf("Saved config, but failed to write ClientAppSettings.json: {}", &[&error(&e)]), true);
                                 return;
                             }
                         }
@@ -1350,7 +1365,7 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                     show_toast(&w, "FFlags saved!", false);
                 }
                 Err(e) => {
-                    show_toast(&w, &format!("Invalid JSON in FFlags: {e}"), true);
+                    show_toast(&w, &tf("Invalid JSON in FFlags: {}", &[&e]), true);
                 }
             }
         });
@@ -1366,7 +1381,7 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                     w.set_logs_text(redact(&tail).into());
                     show_toast(&w, "Loaded studio-latest.log.", false);
                 }
-                Err(e) => show_toast(&w, &format!("Could not read studio-latest.log: {e}"), true),
+                Err(e) => show_toast(&w, &tf("Could not read studio-latest.log: {}", &[&e]), true),
             }
         });
     }
@@ -1387,11 +1402,13 @@ fn wire_fflags_and_log_callbacks(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
                 }
                 update_ui(&ui_weak, move |w| match saved {
                     Ok(file) => {
-                        let msg = format!("Saved {}. Attach it to your report.", file.display());
+                        let msg = tf("Saved {}. Attach it to your report.", &[&file.display()]);
                         append_log(&w, &msg);
                         show_toast(&w, &msg, false);
                     }
-                    Err(e) => show_toast(&w, &format!("Could not save the file: {e:#}"), true),
+                    Err(e) => {
+                        show_toast(&w, &tf("Could not save the file: {}", &[&error(&e)]), true)
+                    }
                 });
             });
         });
@@ -1418,13 +1435,13 @@ fn run_studio_task(
         w.set_busy(true);
         w.set_progress_stage(
             if launch {
-                "Launching Studio"
+                t("Launching Studio")
             } else {
-                "Installing Studio"
+                t("Installing Studio")
             }
             .into(),
         );
-        w.set_progress_detail("Preparing Wine prefix, DXVK, and Roblox Studio...".into());
+        w.set_progress_detail(t("Preparing Wine prefix, DXVK, and Roblox Studio...").into());
         w.set_progress_value(0.05);
     });
 
@@ -1440,14 +1457,14 @@ fn run_studio_task(
             }
             bootstrap_and_launch(&paths, &cfg, &args, Some(cb))
                 .await
-                .map(|child| format!("Roblox Studio launched (PID {}).", child.id()))
+                .map(|child| tf("Roblox Studio launched (PID {}).", &[&child.id()]))
         } else {
             bootstrap_studio(&paths, &cfg, false, Some(cb))
                 .await
                 .map(|out| {
-                    format!(
+                    tf(
                         "Roblox Studio {} ({}) installed and ready.",
-                        out.version, out.guid
+                        &[&out.version, &out.guid],
                     )
                 })
         };
@@ -1457,7 +1474,7 @@ fn run_studio_task(
                 let paths_ui = paths.clone();
                 update_ui(&ui_weak, move |w| {
                     w.set_busy(false);
-                    w.set_progress_stage("Ready".into());
+                    w.set_progress_stage(t("Ready").into());
                     w.set_progress_detail(msg.clone().into());
                     w.set_progress_value(1.0);
                     refresh_install_status(&w, &paths_ui);
@@ -1468,11 +1485,11 @@ fn run_studio_task(
             Err(e) => finish_task_error(
                 &ui_weak,
                 if launch {
-                    "Launch failed"
+                    mark("Launch failed")
                 } else {
-                    "Install failed"
+                    mark("Install failed")
                 },
-                &format!("{e:#}"),
+                &error(&e),
             ),
         }
     });
@@ -1491,7 +1508,7 @@ fn open_like_the_icon(ui_weak: &Weak<AppWindow>, item: &str) {
     });
     let (message, failed) = match started {
         Ok(_) => (t("Opening. Studio will appear in a moment."), false),
-        Err(e) => (tf("Could not open it: {}", &[&format!("{e:#}")]), true),
+        Err(e) => (tf("Could not open it: {}", &[&error(&e)]), true),
     };
     update_ui(ui_weak, move |w| {
         append_log(&w, &message);
@@ -1514,7 +1531,7 @@ fn open_rojo_project(ui_weak: &Weak<AppWindow>, link: &str) {
 
 fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>) {
     update_ui(&ui_weak, |w| {
-        w.set_live_cdn_version("Checking CDN...".into());
+        w.set_live_cdn_version(t("Checking CDN...").into());
     });
 
     rt.spawn(async move {
@@ -1534,9 +1551,9 @@ fn trigger_cdn_check(ui_weak: Weak<AppWindow>, rt: &Arc<Runtime>) {
                 });
             }
             Err(e) => {
-                let err = format!("CDN error: {e}");
+                let err = tf("CDN error: {}", &[&e]);
                 update_ui(&ui_weak, move |w| {
-                    w.set_live_cdn_version("Offline / Error".into());
+                    w.set_live_cdn_version(t("Offline / Error").into());
                     w.set_live_cdn_guid(err.into());
                 });
             }
@@ -1552,7 +1569,7 @@ fn trigger_update_check(
 ) {
     let shared = shared.clone();
     update_ui(&ui_weak, |w| {
-        w.set_update_status("Checking GitHub Releases...".into());
+        w.set_update_status(t("Checking GitHub Releases...").into());
     });
 
     rt.spawn(async move {
@@ -1568,20 +1585,20 @@ fn trigger_update_check(
                     w.set_update_available(available);
                     w.set_update_latest_tag(tag.clone().into());
                     if available {
-                        w.set_update_status(format!("New version available: {tag}").into());
+                        w.set_update_status(tf("New version available: {}", &[&tag]).into());
                         append_log(
                             &w,
                             &format!("Linblox Studio update available: v{current} -> {tag}"),
                         );
                         if !silent {
-                            show_toast(&w, &format!("Update {tag} is available!"), false);
+                            show_toast(&w, &tf("Update {} is available!", &[&tag]), false);
                         }
                     } else {
-                        w.set_update_status(format!("Up to date (v{current})").into());
+                        w.set_update_status(tf("Up to date (v{})", &[&current]).into());
                         if !silent {
                             show_toast(
                                 &w,
-                                &format!("Linblox Studio v{current} is up to date."),
+                                &tf("Linblox Studio v{} is up to date.", &[&current]),
                                 false,
                             );
                         }
@@ -1589,9 +1606,9 @@ fn trigger_update_check(
                 });
             }
             Err(e) => {
-                let msg = format!("Update check failed: {e}");
+                let msg = tf("Update check failed: {}", &[&e]);
                 update_ui(&ui_weak, move |w| {
-                    w.set_update_status("Check failed".into());
+                    w.set_update_status(t("Check failed").into());
                     append_log(&w, &msg);
                     if !silent {
                         show_toast(&w, &msg, true);
@@ -1624,7 +1641,7 @@ fn refresh_install_status(ui: &AppWindow, paths: &AppPaths) {
             ui.set_installed_version(
                 state
                     .installed_version
-                    .unwrap_or_else(|| "Installed".into())
+                    .unwrap_or_else(|| t("Installed"))
                     .into(),
             );
             ui.set_installed_guid(guid.into());
@@ -1632,28 +1649,35 @@ fn refresh_install_status(ui: &AppWindow, paths: &AppPaths) {
         }
     }
     ui.set_studio_installed(false);
-    ui.set_installed_version("Not installed".into());
-    ui.set_installed_guid("Click Launch or Install to deploy".into());
+    ui.set_installed_version(t("Not installed").into());
+    ui.set_installed_guid(t("Click Launch or Install to deploy").into());
 }
 
 fn refresh_gpu_summary(ui: &AppWindow, cfg: &AppConfig, gpus: &[GpuCard]) {
     if let Some(card) = select_gpu(gpus, &cfg.gpu_mode) {
         ui.set_gpu_summary(card.display_label().into());
-        ui.set_gpu_sub(format!("Renderer: {}", cfg.renderer.label()).into());
+        ui.set_gpu_sub(tf("Renderer: {}", &[&t(cfg.renderer.label())]).into());
     } else {
-        ui.set_gpu_summary("Default System GPU".into());
-        ui.set_gpu_sub(format!("Renderer: {}", cfg.renderer.label()).into());
+        ui.set_gpu_summary(t("Default System GPU").into());
+        ui.set_gpu_sub(tf("Renderer: {}", &[&t(cfg.renderer.label())]).into());
     }
 }
 
 fn refresh_wine_and_desktop_status(ui: &AppWindow, paths: &AppPaths, cfg: &AppConfig) {
     match resolve_local_wine_bins(paths, cfg) {
         Ok(b) => ui.set_wine_summary(b.version_string().into()),
-        Err(_) => ui.set_wine_summary("Wine not configured".into()),
+        Err(_) => ui.set_wine_summary(t("Wine not configured").into()),
     }
     let reg = is_desktop_registered();
     ui.set_desktop_registered(reg);
-    ui.set_desktop_status(if reg { "Registered" } else { "Not registered" }.into());
+    ui.set_desktop_status(
+        if reg {
+            t("Registered")
+        } else {
+            t("Not registered")
+        }
+        .into(),
+    );
 }
 
 fn refresh_local_projects(ui: &AppWindow, projects_dir: &Path) {
@@ -1697,7 +1721,7 @@ fn refresh_local_projects(ui: &AppWindow, projects_dir: &Path) {
 fn make_progress_cb(ui_weak: Weak<AppWindow>) -> ProgressCallback {
     Arc::new(move |ev: ProgressEvent| {
         update_ui(&ui_weak, move |w| {
-            w.set_progress_stage(ev.stage.into());
+            w.set_progress_stage(t(&ev.stage).into());
             w.set_progress_detail(ev.detail.into());
             w.set_progress_value(ev.fraction as f32);
         });
@@ -1705,10 +1729,10 @@ fn make_progress_cb(ui_weak: Weak<AppWindow>) -> ProgressCallback {
 }
 
 fn finish_task_error(ui_weak: &Weak<AppWindow>, title: &str, err: &str) {
-    let msg = format!("{title}: {err}");
+    let msg = format!("{}: {err}", t(title));
     update_ui(ui_weak, move |w| {
         w.set_busy(false);
-        w.set_progress_stage("Error".into());
+        w.set_progress_stage(t("Error").into());
         w.set_progress_detail(msg.clone().into());
         append_log(&w, &msg);
         show_toast(&w, &msg, true);

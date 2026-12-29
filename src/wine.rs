@@ -1,6 +1,7 @@
 use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, Renderer, WineSource};
 use crate::gpu::{detect_gpus, gpu_env_overrides, select_gpu};
+use crate::i18n::{t, tf};
 use crate::paths::{create_private, linux_to_wine_path, AppPaths};
 use crate::stuck_buttons;
 use anyhow::{bail, Context, Result};
@@ -121,7 +122,7 @@ pub async fn resolve_wine_bins(
             if let Some(cb) = &on_progress {
                 cb(ProgressEvent {
                     stage: "Fetching Patched Wine".into(),
-                    detail: "Querying latest Kombucha Studio Wine release...".into(),
+                    detail: t("Querying latest Kombucha Studio Wine release..."),
                     fraction: 0.75,
                 });
             }
@@ -158,7 +159,7 @@ pub async fn resolve_wine_bins(
                 if let Some(cb) = &on_progress {
                     cb(ProgressEvent {
                         stage: "Downloading Patched Wine".into(),
-                        detail: format!("Downloading {}...", asset.name),
+                        detail: tf("Downloading {}...", &[&asset.name]),
                         fraction: 0.80,
                     });
                 }
@@ -171,7 +172,7 @@ pub async fn resolve_wine_bins(
                 if let Some(cb) = &on_progress {
                     cb(ProgressEvent {
                         stage: "Extracting Patched Wine".into(),
-                        detail: format!("Unpacking Kombucha {}...", rel.tag_name),
+                        detail: tf("Unpacking Kombucha {}...", &[&rel.tag_name]),
                         fraction: 0.86,
                     });
                 }
@@ -365,7 +366,7 @@ pub async fn prepare_prefix(
         if let Some(cb) = &on_progress {
             cb(ProgressEvent {
                 stage: "Initializing Wine Prefix".into(),
-                detail: "Creating dedicated 64-bit Wine prefix (first-time setup)...".into(),
+                detail: t("Creating dedicated 64-bit Wine prefix (first-time setup)..."),
                 fraction: 0.92,
             });
         }

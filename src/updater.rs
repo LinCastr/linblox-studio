@@ -1,4 +1,5 @@
 use crate::cdn::{ProgressCallback, ProgressEvent};
+use crate::i18n::{mark, t, tf};
 use crate::paths::{runs_from_package, self_executable_path};
 use anyhow::{anyhow, bail, Context, Result};
 use flate2::read::GzDecoder;
@@ -167,8 +168,8 @@ pub async fn perform_self_update(
         .context("Release has no SHA256SUMS; refusing to install an unverified binary")?;
     report(
         &on_progress,
-        "Checking checksum",
-        "Fetching SHA256SUMS...",
+        mark("Checking checksum"),
+        &t("Fetching SHA256SUMS..."),
         0.05,
     );
     let checksums = client
@@ -184,8 +185,11 @@ pub async fn perform_self_update(
 
     report(
         &on_progress,
-        "Downloading update",
-        &format!("Downloading {} ({})...", info.asset_name, info.tag_name),
+        mark("Downloading update"),
+        &tf(
+            "Downloading {} ({})...",
+            &[&info.asset_name, &info.tag_name],
+        ),
         0.1,
     );
 
@@ -222,7 +226,7 @@ pub async fn perform_self_update(
             let frac = 0.1 + 0.75 * (downloaded as f64 / total_bytes as f64);
             report(
                 &on_progress,
-                "Downloading update",
+                mark("Downloading update"),
                 &format!(
                     "{:.1} / {:.1} MB",
                     downloaded as f64 / 1_048_576.0,
@@ -248,8 +252,8 @@ pub async fn perform_self_update(
 
     report(
         &on_progress,
-        "Installing update",
-        "Replacing executable...",
+        mark("Installing update"),
+        &t("Replacing executable..."),
         0.9,
     );
 
@@ -272,10 +276,10 @@ pub async fn perform_self_update(
 
     report(
         &on_progress,
-        "Update complete",
-        &format!(
+        mark("Update complete"),
+        &tf(
             "Updated to {}! Restart Linblox Studio to use the new version.",
-            info.tag_name
+            &[&info.tag_name],
         ),
         1.0,
     );

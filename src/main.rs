@@ -475,7 +475,7 @@ fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String
         if let (Err(e), false) = (&result, from_terminal) {
             notify::notify(
                 "The browser login could not reach Roblox Studio",
-                &format!("{e:#}"),
+                &i18n::error(e),
             );
             // The notification is sent from another thread.
             std::thread::sleep(std::time::Duration::from_secs(2));

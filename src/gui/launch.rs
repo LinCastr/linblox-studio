@@ -4,7 +4,7 @@ use super::LaunchWindow;
 use crate::bootstrap::bootstrap_and_launch;
 use crate::cdn::{ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, InstallState};
-use crate::i18n::{t, tf, window_language};
+use crate::i18n::{self, t, tf, window_language};
 use crate::paths::AppPaths;
 use anyhow::{anyhow, Result};
 use slint::ComponentHandle;
@@ -129,7 +129,7 @@ fn describe(error: &anyhow::Error) -> String {
             &[error],
         );
     }
-    format!("{error:#}")
+    i18n::error(error)
 }
 
 #[cfg(test)]

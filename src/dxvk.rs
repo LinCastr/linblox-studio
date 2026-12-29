@@ -1,4 +1,5 @@
 use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
+use crate::i18n::tf;
 use crate::paths::AppPaths;
 use anyhow::{Context, Result};
 use flate2::read::GzDecoder;
@@ -29,7 +30,7 @@ pub async fn ensure_dxvk_installed(
         if let Some(cb) = &on_progress {
             cb(ProgressEvent {
                 stage: "Installing DXVK".to_string(),
-                detail: format!("Downloading DXVK v{ver} from GitHub..."),
+                detail: tf("Downloading DXVK v{} from GitHub...", &[&ver]),
                 fraction: 0.90,
             });
         }
@@ -59,7 +60,10 @@ pub async fn ensure_dxvk_installed(
     if let Some(cb) = &on_progress {
         cb(ProgressEvent {
             stage: "Installing DXVK".to_string(),
-            detail: format!("Extracting x64 Direct3D-to-Vulkan DLLs (DXVK v{ver})..."),
+            detail: tf(
+                "Extracting x64 Direct3D-to-Vulkan DLLs (DXVK v{})...",
+                &[&ver],
+            ),
             fraction: 0.94,
         });
     }

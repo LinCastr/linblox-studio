@@ -6,155 +6,255 @@ msgstr ""
 
 #: src/bootstrap.rs
 msgid "Launching Studio"
-msgstr ""
+msgstr "Abrindo o Studio"
 
 #: src/bootstrap.rs
-msgid "Ready"
-msgstr ""
+msgid "Roblox Studio {} ({}) + Linblox AI Plugin ready."
+msgstr "Roblox Studio {} ({}) e plugin do Linblox prontos."
+
+#: src/bootstrap.rs
+msgid "Starting RobloxStudioBeta.exe ({})..."
+msgstr "Iniciando RobloxStudioBeta.exe ({})..."
+
+#: src/cdn.rs
+msgid "Checking Updates"
+msgstr "Procurando atualizações"
+
+#: src/cdn.rs
+msgid "Configuring Studio"
+msgstr "Configurando o Studio"
 
 #: src/cdn.rs
 msgid "Downloading Packages"
-msgstr ""
+msgstr "Baixando pacotes"
+
+#: src/cdn.rs
+msgid "Downloading package manifest for {} ({})..."
+msgstr "Baixando a lista de pacotes da versão {} ({})..."
+
+#: src/cdn.rs
+msgid "Downloading {} Studio packages from Roblox CDN..."
+msgstr "Baixando {} pacotes do Studio da Roblox..."
+
+#: src/cdn.rs
+msgid "Extracting Studio"
+msgstr "Extraindo o Studio"
+
+#: src/cdn.rs
+msgid "Fetching Manifest"
+msgstr "Baixando a lista de pacotes"
+
+#: src/cdn.rs
+msgid "Querying Roblox Studio CDN..."
+msgstr "Procurando a versão mais nova do Roblox Studio..."
+
+#: src/cdn.rs
+msgid "Studio {} ({}) already installed; updating FFlags"
+msgstr "Studio {} ({}) já instalado. Atualizando as FFlags"
+
+#: src/cdn.rs
+msgid "Writing AppSettings.xml and Fast Flags..."
+msgstr "Gravando AppSettings.xml e FFlags..."
+
+#: src/cdn.rs
+msgid "[{}/{}] Extracting {}..."
+msgstr "[{}/{}] Extraindo {}..."
+
+#: src/cdn.rs
+msgid "[{}/{}] Verified {}"
+msgstr "[{}/{}] {} conferido"
 
 #: src/check.rs
 msgid "A lot of parts"
-msgstr ""
+msgstr "Muitas peças"
+
+#: src/check.rs
+msgid "Choose a .rbxl or .rbxlx file"
+msgstr "Escolha um arquivo .rbxl ou .rbxlx"
+
+#: src/check.rs
+msgid "Could not read this place"
+msgstr "Não foi possível ler este jogo"
 
 #: src/check.rs
 msgid "It lets text run as code on your server. Turn it off in ServerScriptService unless you need it."
-msgstr ""
+msgstr "Isso permite que um texto rode como código no seu servidor. Desative em ServerScriptService, a menos que você precise."
 
 #: src/check.rs
 msgid "LoadStringEnabled is on"
-msgstr ""
+msgstr "LoadStringEnabled está ativado"
 
 #: src/check.rs
 msgid "No spawn point"
-msgstr ""
+msgstr "Sem ponto de início"
 
 #: src/check.rs
 msgid "Parts that will fall"
-msgstr ""
+msgstr "Peças que vão cair"
 
 #: src/check.rs
 msgid "Phones may run slowly. Try the game on a phone, and join small parts into meshes."
-msgstr ""
+msgstr "Celulares podem ficar lentos. Teste o jogo em um celular e junte peças pequenas em malhas."
 
 #: src/check.rs
 msgid "Players start at the center of the map. Add a SpawnLocation, unless a script moves them."
-msgstr ""
+msgstr "Os jogadores começam no centro do mapa. Adicione um SpawnLocation, a menos que um script mova os jogadores."
 
 #: src/check.rs
 msgid "Screens that may not fit on phones"
-msgstr ""
+msgstr "Telas que podem não caber no celular"
 
 #: src/check.rs
 msgid "Scripts that load code from outside your game"
-msgstr ""
+msgstr "Scripts que carregam código de fora do seu jogo"
 
 #: src/check.rs
 msgid "Scripts with errors"
-msgstr ""
+msgstr "Scripts com erros"
 
 #: src/check.rs
 msgid "Someone else can change that code at any time. Free models use this to hide backdoors. Keep it only if you trust the author."
-msgstr ""
+msgstr "Outra pessoa pode mudar esse código a qualquer momento. Modelos grátis usam isso para esconder código malicioso. Mantenha só se você confia no autor."
 
 #: src/check.rs
 msgid "Their size is fixed and larger than a small phone. Use Scale instead of Offset, or add a UIScale."
-msgstr ""
+msgstr "O tamanho é fixo e maior que um celular pequeno. Use Scale em vez de Offset ou adicione um UIScale."
 
 #: src/check.rs
 msgid "They are not anchored or attached to anything. Anchor them if they should stay in place."
-msgstr ""
+msgstr "Elas não estão ancoradas nem presas a nada. Ancore as que devem ficar no lugar."
 
 #: src/check.rs
 msgid "They won't run. Open each one and fix the marked line."
-msgstr ""
+msgstr "Eles não vão rodar. Abra cada um e corrija a linha indicada."
+
+#: src/check.rs
+msgid "line {}: {}"
+msgstr "linha {}: {}"
+
+#: src/dxvk.rs
+msgid "Downloading DXVK v{} from GitHub..."
+msgstr "Baixando o DXVK v{} do GitHub..."
+
+#: src/dxvk.rs
+msgid "Extracting x64 Direct3D-to-Vulkan DLLs (DXVK v{})..."
+msgstr "Extraindo os arquivos do DXVK v{}..."
 
 #: src/dxvk.rs
 msgid "Installing DXVK"
-msgstr ""
+msgstr "Instalando o DXVK"
+
+#: src/editor.rs
+msgid "Could not open the editor"
+msgstr "Não foi possível abrir o editor"
+
+#: src/editor.rs
+msgid "Could not run Rojo"
+msgstr "Não foi possível rodar o Rojo"
+
+#: src/editor.rs
+msgid "No code editor found. Install Visual Studio Code or VSCodium and try again."
+msgstr "Nenhum editor de código encontrado. Instale o Visual Studio Code ou o VSCodium e tente de novo."
+
+#: src/editor.rs
+msgid "This error does not come from a script of this project"
+msgstr "Este erro não vem de um script deste projeto"
 
 #: src/gui/history.rs
 msgid "1 thing to look at."
-msgstr ""
+msgstr "1 ponto para ver."
 
 #: src/gui/history.rs
 msgid "Changed properties"
-msgstr ""
+msgstr "Mudou propriedades"
 
 #: src/gui/history.rs
 msgid "Changed the lighting"
-msgstr ""
+msgstr "Mudou a iluminação"
 
 #: src/gui/history.rs
 msgid "Copied an object"
-msgstr ""
+msgstr "Copiou um objeto"
 
 #: src/gui/history.rs
 msgid "Created an object"
-msgstr ""
+msgstr "Criou um objeto"
 
 #: src/gui/history.rs
 msgid "Deleted an object"
-msgstr ""
+msgstr "Apagou um objeto"
 
 #: src/gui/history.rs
 msgid "Edited a script"
-msgstr ""
+msgstr "Editou um script"
 
 #: src/gui/history.rs
 msgid "Inserted an asset"
-msgstr ""
+msgstr "Inseriu um item"
 
 #: src/gui/history.rs
 msgid "Moved an object"
-msgstr ""
+msgstr "Moveu um objeto"
 
 #: src/gui/history.rs
 msgid "No common problems found."
-msgstr ""
+msgstr "Nenhum problema comum encontrado."
 
 #: src/gui/history.rs
 msgid "Online game {}"
-msgstr ""
+msgstr "Jogo online {}"
+
+#: src/gui/history.rs
+msgid "Open a project from GitHub or a folder first"
+msgstr "Primeiro abra um projeto do GitHub ou uma pasta"
 
 #: src/gui/history.rs
 msgid "Opening the script."
-msgstr ""
+msgstr "Abrindo o script."
 
 #: src/gui/history.rs
 msgid "Opening your scripts."
-msgstr ""
+msgstr "Abrindo seus scripts."
 
 #: src/gui/history.rs
 msgid "Other change"
-msgstr ""
+msgstr "Outra mudança"
 
 #: src/gui/history.rs
 msgid "Ran code"
-msgstr ""
+msgstr "Rodou código"
 
 #: src/gui/history.rs
 msgid "Redid a change"
-msgstr ""
+msgstr "Refez uma mudança"
+
+#: src/gui/history.rs
+msgid "Studio reported no errors"
+msgstr "O Studio não informou nenhum erro"
+
+#: src/gui/history.rs
+msgid "This copy no longer exists"
+msgstr "Esta cópia não existe mais"
+
+#: src/gui/history.rs
+msgid "This is not a Rojo project"
+msgstr "Isto não é um projeto Rojo"
 
 #: src/gui/history.rs
 msgid "Undid a change"
-msgstr ""
+msgstr "Desfez uma mudança"
 
 #: src/gui/history.rs
 msgid "Wrote a script"
-msgstr ""
+msgstr "Escreveu um script"
 
 #: src/gui/history.rs
 msgid "and {} more"
-msgstr ""
+msgstr "e mais {}"
 
 #: src/gui/history.rs
 msgid "{} is back as it was."
-msgstr ""
+msgstr "{} voltou a ser como era."
 
 #: src/gui/history.rs
 msgid "{} parts, {} scripts."
@@ -162,91 +262,367 @@ msgstr "{} peças, {} scripts."
 
 #: src/gui/history.rs
 msgid "{} things to look at."
-msgstr ""
+msgstr "{} pontos para ver."
 
 #: src/gui/launch.rs
 msgid "Could not connect. Check your internet connection and try again.\n\nDetails: {}"
-msgstr ""
+msgstr "Não foi possível conectar. Confira sua internet e tente de novo.\n\nDetalhes: {}"
+
+#: src/gui/mod.rs
+msgid "AI Bridge failed on port {}: {}"
+msgstr "A ponte de IA falhou na porta {}: {}"
+
+#: src/gui/mod.rs
+msgid "AI generation failed"
+msgstr "A IA não conseguiu criar o jogo"
+
+#: src/gui/mod.rs
+msgid "App update failed"
+msgstr "A atualização do aplicativo falhou"
+
+#: src/gui/mod.rs
+msgid "CDN error: {}"
+msgstr "Erro ao ver a versão: {}"
+
+#: src/gui/mod.rs
+msgid "Check failed"
+msgstr "A verificação falhou"
+
+#: src/gui/mod.rs
+msgid "Checking GitHub Releases..."
+msgstr "Procurando no GitHub..."
+
+#: src/gui/mod.rs
+msgid "Cleared {} stale auth/temp entries — reopen Studio and sign in again to publish."
+msgstr "{} itens antigos de login apagados. Abra o Studio e entre de novo para publicar."
+
+#: src/gui/mod.rs
+msgid "Click Launch or Install to deploy"
+msgstr "Clique em Abrir ou Instalar para baixar"
 
 #: src/gui/mod.rs
 msgid "Clipboard tool not found (install wl-clipboard or xclip)."
-msgstr ""
+msgstr "Não foi possível copiar. Instale o wl-clipboard ou o xclip."
 
 #: src/gui/mod.rs
 msgid "Clipboard tool not found — printed JSON in Logs tab."
-msgstr ""
+msgstr "Não foi possível copiar. O JSON está na aba FFlags e registros."
 
 #: src/gui/mod.rs
 msgid "Could not open it: {}"
-msgstr ""
+msgstr "Não foi possível abrir: {}"
+
+#: src/gui/mod.rs
+msgid "Could not read studio-latest.log: {}"
+msgstr "Não foi possível ler studio-latest.log: {}"
+
+#: src/gui/mod.rs
+msgid "Could not save the file: {}"
+msgstr "Não foi possível salvar o arquivo: {}"
+
+#: src/gui/mod.rs
+msgid "Created prefab '{}', launching Studio..."
+msgstr "Modelo '{}' criado. Abrindo o Studio..."
+
+#: src/gui/mod.rs
+msgid "Created {} inside {}"
+msgstr "{} criado em {}"
+
+#: src/gui/mod.rs
+msgid "Default System GPU"
+msgstr "GPU padrão do sistema"
+
+#: src/gui/mod.rs
+msgid "Deleted {} (Ctrl+Z to undo)"
+msgstr "{} apagado (Ctrl+Z para desfazer)"
+
+#: src/gui/mod.rs
+msgid "Desktop & OAuth handler registered at {}"
+msgstr "Ícone e login registrados em {}"
+
+#: src/gui/mod.rs
+msgid "Desktop registration failed: {}"
+msgstr "Não foi possível registrar o ícone: {}"
 
 #: src/gui/mod.rs
 msgid "Download the new package from the page that opened."
-msgstr ""
+msgstr "Baixe o novo pacote na página que abriu."
+
+#: src/gui/mod.rs
+msgid "Downloading {}..."
+msgstr "Baixando {}..."
 
 #: src/gui/mod.rs
 msgid "Enter a short description of the game you want to generate."
-msgstr ""
+msgstr "Escreva uma descrição curta do jogo que você quer criar."
+
+#: src/gui/mod.rs
+msgid "Error"
+msgstr "Erro"
 
 #: src/gui/mod.rs
 msgid "FFlags saved!"
-msgstr ""
+msgstr "FFlags salvas!"
+
+#: src/gui/mod.rs
+msgid "Failed to build MCP config: {}"
+msgstr "Não foi possível criar a configuração MCP: {}"
+
+#: src/gui/mod.rs
+msgid "Failed to save config: {}"
+msgstr "Não foi possível salvar as configurações: {}"
+
+#: src/gui/mod.rs
+msgid "Generated '{}'!"
+msgstr "'{}' criado!"
+
+#: src/gui/mod.rs
+msgid "Generated '{}'."
+msgstr "'{}' criado."
+
+#: src/gui/mod.rs
+msgid "Generating Roblox blueprint & Luau scripts..."
+msgstr "Criando o jogo e os scripts Luau..."
+
+#: src/gui/mod.rs
+msgid "Install failed"
+msgstr "A instalação falhou"
+
+#: src/gui/mod.rs
+msgid "Installed"
+msgstr "Instalado"
+
+#: src/gui/mod.rs
+msgid "Installed {} to {}. Restart Linblox Studio."
+msgstr "{} instalado em {}. Reinicie o Linblox Studio."
+
+#: src/gui/mod.rs
+msgid "Installing Studio"
+msgstr "Instalando o Studio"
+
+#: src/gui/mod.rs
+msgid "Installing bundled WebView2 runtime into Wine prefix..."
+msgstr "Instalando o WebView2 no Wine..."
+
+#: src/gui/mod.rs
+msgid "Invalid JSON in FFlags: {}"
+msgstr "JSON inválido nas FFlags: {}"
+
+#: src/gui/mod.rs
+msgid "Kill wineserver failed: {}"
+msgstr "Não foi possível encerrar o Wine: {}"
+
+#: src/gui/mod.rs
+msgid "Launch failed"
+msgstr "Não foi possível abrir"
+
+#: src/gui/mod.rs
+msgid "Linblox Studio v{} is up to date."
+msgstr "O Linblox Studio v{} está atualizado."
 
 #: src/gui/mod.rs
 msgid "Loaded studio-latest.log."
-msgstr ""
+msgstr "studio-latest.log carregado."
 
 #: src/gui/mod.rs
 msgid "Logs copied to clipboard!"
-msgstr ""
+msgstr "Registros copiados!"
+
+#: src/gui/mod.rs
+msgid "MCP auto-config failed: {}"
+msgstr "Não foi possível configurar o MCP: {}"
 
 #: src/gui/mod.rs
 msgid "MCP config JSON copied to clipboard!"
-msgstr ""
+msgstr "Configuração MCP em JSON copiada!"
+
+#: src/gui/mod.rs
+msgid "MCP configured for: {}"
+msgstr "MCP configurado para: {}"
+
+#: src/gui/mod.rs
+msgid "New version available: {}"
+msgstr "Nova versão disponível: {}"
+
+#: src/gui/mod.rs
+msgid "No agent config dirs found (~/.cursor, ~/.claude.json, etc.). Use 'Copy MCP Config JSON' instead."
+msgstr "Nenhum assistente encontrado (~/.cursor, ~/.claude.json etc.). Use 'Copiar configuração MCP'."
+
+#: src/gui/mod.rs
+msgid "Offline / Error"
+msgstr "Sem conexão ou erro"
 
 #: src/gui/mod.rs
 msgid "Opening. Studio will appear in a moment."
-msgstr ""
+msgstr "Abrindo. O Studio vai aparecer em instantes."
+
+#: src/gui/mod.rs
+msgid "Prefab failed"
+msgstr "Não foi possível criar o modelo"
+
+#: src/gui/mod.rs
+msgid "Preparing Wine prefix, DXVK, and Roblox Studio..."
+msgstr "Preparando o Wine, o DXVK e o Roblox Studio..."
+
+#: src/gui/mod.rs
+msgid "Project save failed"
+msgstr "Não foi possível salvar o projeto"
+
+#: src/gui/mod.rs
+msgid "Rebuild failed: {}"
+msgstr "Não foi possível refazer: {}"
+
+#: src/gui/mod.rs
+msgid "Rebuilt '{}' -> {}"
+msgstr "'{}' refeito em {}"
+
+#: src/gui/mod.rs
+msgid "Registered"
+msgstr "Registrados"
+
+#: src/gui/mod.rs
+msgid "Renderer: {}"
+msgstr "Renderizador: {}"
+
+#: src/gui/mod.rs
+msgid "Reset auth cache failed: {}"
+msgstr "Não foi possível limpar o login: {}"
+
+#: src/gui/mod.rs
+msgid "Roblox Studio launched (PID {})."
+msgstr "Roblox Studio aberto (PID {})."
 
 #: src/gui/mod.rs
 msgid "Roblox Studio window not found on Hyprland."
-msgstr ""
+msgstr "Janela do Roblox Studio não encontrada no Hyprland."
+
+#: src/gui/mod.rs
+msgid "Roblox Studio {} ({}) installed and ready."
+msgstr "Roblox Studio {} ({}) instalado e pronto."
+
+#: src/gui/mod.rs
+msgid "Saved config, but failed to write ClientAppSettings.json: {}"
+msgstr "Configurações salvas, mas não foi possível gravar ClientAppSettings.json: {}"
+
+#: src/gui/mod.rs
+msgid "Saved script '{}' to Studio!"
+msgstr "Script '{}' salvo no Studio!"
+
+#: src/gui/mod.rs
+msgid "Saved {}. Attach it to your report."
+msgstr "{} salvo. Anexe ao seu relato."
+
+#: src/gui/mod.rs
+msgid "Sent {} shortcut to Roblox Studio."
+msgstr "Atalho {} enviado ao Roblox Studio."
 
 #: src/gui/mod.rs
 msgid "Studio wineserver terminated."
-msgstr ""
+msgstr "O Wine do Studio foi encerrado."
 
 #: src/gui/mod.rs
 msgid "This is not a GitHub repository or a folder with a Rojo project."
-msgstr ""
+msgstr "Isto não é um repositório do GitHub nem uma pasta com um projeto Rojo."
+
+#: src/gui/mod.rs
+msgid "Unknown prefab"
+msgstr "Modelo desconhecido"
+
+#: src/gui/mod.rs
+msgid "Up to date (v{})"
+msgstr "Em dia (v{})"
+
+#: src/gui/mod.rs
+msgid "Update check failed: {}"
+msgstr "Não foi possível procurar atualizações: {}"
+
+#: src/gui/mod.rs
+msgid "Update {} is available!"
+msgstr "A atualização {} está disponível!"
+
+#: src/gui/mod.rs
+msgid "Updated"
+msgstr "Atualizado"
+
+#: src/gui/mod.rs
+msgid "Updated to {} — restart app"
+msgstr "Atualizado para {}. Reinicie o aplicativo"
+
+#: src/gui/mod.rs
+msgid "Updated to {}! Restart Linblox Studio to apply."
+msgstr "Atualizado para {}! Reinicie o Linblox Studio."
+
+#: src/gui/mod.rs
+msgid "Updated {} on {}"
+msgstr "{} mudou em {}"
+
+#: src/gui/mod.rs
+msgid "Updating App"
+msgstr "Atualizando o aplicativo"
+
+#: src/gui/mod.rs
+msgid "WebView2"
+msgstr "WebView2"
+
+#: src/gui/mod.rs
+msgid "WebView2 failed"
+msgstr "O WebView2 falhou"
+
+#: src/gui/mod.rs
+msgid "WebView2 installation completed."
+msgstr "Instalação do WebView2 concluída."
 
 #: src/gui/mod.rs
 msgid "WebView2 installed successfully!"
-msgstr ""
+msgstr "WebView2 instalado!"
+
+#: src/gui/mod.rs
+msgid "Wine not configured"
+msgstr "Wine não configurado"
+
+#: src/gui/mod.rs
+msgid "regedit failed: {}"
+msgstr "O regedit falhou: {}"
+
+#: src/gui/mod.rs
+msgid "winecfg failed: {}"
+msgstr "O winecfg falhou: {}"
+
+#: src/history.rs
+msgid "This change can't be undone from here. Use Undo in Studio."
+msgstr "Esta mudança não pode ser desfeita aqui. Use Undo no Studio."
+
+#: src/history.rs
+msgid "This script changed again after that. Undo the newer change first."
+msgstr "Este script mudou de novo depois disso. Desfaça primeiro a mudança mais recente."
+
+#: src/history.rs
+msgid "no free file name"
+msgstr "nenhum nome de arquivo livre"
 
 #: src/main.rs
 msgid "In Studio, press Connect in the Rojo message. Then every script you save in {} goes to Studio."
-msgstr ""
+msgstr "No Studio, aperte Connect na mensagem do Rojo. Depois, cada script que você salvar em {} vai para o Studio."
 
 #: src/main.rs
 msgid "Open the settings and check FFlags & Logs."
-msgstr ""
+msgstr "Abra as configurações e veja FFlags e registros."
 
 #: src/main.rs
 msgid "Opening it again. The crash log was saved."
-msgstr ""
+msgstr "Abrindo de novo. O registro da falha foi salvo."
 
 #: src/main.rs
 msgid "Roblox Studio closed unexpectedly"
-msgstr ""
+msgstr "O Roblox Studio fechou sozinho"
 
 #: src/main.rs
 msgid "Roblox Studio crashed while opening"
-msgstr ""
+msgstr "O Roblox Studio falhou ao abrir"
 
 #: src/main.rs
 msgid "The browser login could not reach Roblox Studio"
-msgstr ""
+msgstr "O login do navegador não chegou ao Roblox Studio"
 
 #: src/main.rs
 msgid "Your project is open"
@@ -254,227 +630,335 @@ msgstr "Seu projeto está aberto"
 
 #: src/main.rs
 msgid "Your project is open, but its scripts are not syncing"
-msgstr ""
+msgstr "Seu projeto está aberto, mas os scripts não estão sincronizando"
 
 #: src/notify.rs
 msgid "Linblox Studio {} is available"
-msgstr ""
+msgstr "Linblox Studio {} está disponível"
 
 #: src/notify.rs
 msgid "Open the settings and press Update Now."
-msgstr ""
+msgstr "Abra as configurações e aperte Atualizar agora."
+
+#: src/paths.rs
+msgid "Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation."
+msgstr "Projeto não oficial da comunidade, sem vínculo, apoio ou patrocínio da Roblox Corporation."
+
+#: src/rojo.rs
+msgid "Another project is already syncing on port {}"
+msgstr "Outro projeto já está sincronizando na porta {}"
+
+#: src/rojo.rs
+msgid "Building the place..."
+msgstr "Montando o jogo..."
+
+#: src/rojo.rs
+msgid "Could not download the project. Check the link. If the repository is private, sign in to GitHub with \"gh auth login\" first.\n\nDetails: {}"
+msgstr "Não foi possível baixar o projeto. Confira o link. Se o repositório for privado, entre no GitHub com \"gh auth login\" primeiro.\n\nDetalhes: {}"
+
+#: src/rojo.rs
+msgid "Could not run git. Install the package \"git\" and try again"
+msgstr "Não foi possível rodar o git. Instale o pacote \"git\" e tente de novo"
+
+#: src/rojo.rs
+msgid "Could not start Rojo"
+msgstr "Não foi possível iniciar o Rojo"
+
+#: src/rojo.rs
+msgid "Failed to download Rojo"
+msgstr "Não foi possível baixar o Rojo"
+
+#: src/rojo.rs
+msgid "Getting {}/{} from GitHub..."
+msgstr "Baixando {}/{} do GitHub..."
 
 #: src/rojo.rs
 msgid "Opening project"
-msgstr ""
+msgstr "Abrindo o projeto"
+
+#: src/rojo.rs
+msgid "Preparing Rojo..."
+msgstr "Preparando o Rojo..."
+
+#: src/rojo.rs
+msgid "no folder for Rojo"
+msgstr "sem pasta para o Rojo"
+
+#: src/updater.rs
+msgid "Checking checksum"
+msgstr "Conferindo o arquivo"
+
+#: src/updater.rs
+msgid "Downloading update"
+msgstr "Baixando a atualização"
+
+#: src/updater.rs
+msgid "Downloading {} ({})..."
+msgstr "Baixando {} ({})..."
+
+#: src/updater.rs
+msgid "Fetching SHA256SUMS..."
+msgstr "Baixando SHA256SUMS..."
+
+#: src/updater.rs
+msgid "Installing update"
+msgstr "Instalando a atualização"
+
+#: src/updater.rs
+msgid "Replacing executable..."
+msgstr "Trocando o programa..."
+
+#: src/updater.rs
+msgid "Update complete"
+msgstr "Atualização concluída"
+
+#: src/updater.rs
+msgid "Updated to {}! Restart Linblox Studio to use the new version."
+msgstr "Atualizado para {}! Reinicie o Linblox Studio para usar a nova versão."
+
+#: src/wine.rs
+msgid "Creating dedicated 64-bit Wine prefix (first-time setup)..."
+msgstr "Criando a pasta do Wine (só na primeira vez)..."
 
 #: src/wine.rs
 msgid "Downloading Patched Wine"
-msgstr ""
+msgstr "Baixando o Wine modificado"
 
 #: src/wine.rs
 msgid "Extracting Patched Wine"
-msgstr ""
+msgstr "Extraindo o Wine modificado"
 
 #: src/wine.rs
 msgid "Fetching Patched Wine"
-msgstr ""
+msgstr "Procurando o Wine modificado"
 
 #: src/wine.rs
 msgid "Initializing Wine Prefix"
-msgstr ""
+msgstr "Preparando a pasta do Wine"
+
+#: src/wine.rs
+msgid "Querying latest Kombucha Studio Wine release..."
+msgstr "Procurando a versão mais nova do Kombucha..."
+
+#: src/wine.rs
+msgid "Unpacking Kombucha {}..."
+msgstr "Extraindo o Kombucha {}..."
 
 #: ui/app.slint
 msgid "+ Full Showcase"
-msgstr ""
+msgstr "+ Demonstração completa"
 
 #: ui/app.slint
 msgid "+ Hotbar Inventory"
-msgstr ""
+msgstr "+ Inventário"
 
 #: ui/app.slint
 msgid "+ Sci-Fi Door"
-msgstr ""
+msgstr "+ Porta futurista"
 
 #: ui/app.slint
 msgid "+ Vehicle Buggy"
-msgstr ""
+msgstr "+ Buggy"
 
 #: ui/app.slint
 msgid "+Folder"
-msgstr ""
+msgstr "+Pasta"
 
 #: ui/app.slint
 msgid "+Part"
-msgstr ""
+msgstr "+Peça"
 
 #: ui/app.slint
 msgid "+Script"
-msgstr ""
+msgstr "+Script"
 
 #: ui/app.slint
 msgid "/opt/wine-custom"
-msgstr ""
+msgstr "/opt/wine-custom"
 
 #: ui/app.slint
 msgid "3D Procedural Prefabs & Local Projects"
-msgstr ""
+msgstr "Modelos 3D prontos e projetos locais"
 
 #: ui/app.slint
 msgid "AI Bridge Offline"
-msgstr ""
+msgstr "Ponte de IA desligada"
 
 #: ui/app.slint
 msgid "AI Bridge Online"
-msgstr ""
+msgstr "Ponte de IA ligada"
 
 #: ui/app.slint
 msgid "AI Engine Configuration"
-msgstr ""
+msgstr "Configuração da IA"
 
 #: ui/app.slint
 msgid "AI Studio"
-msgstr ""
+msgstr "Estúdio de IA"
 
 #: ui/app.slint
 msgid "API Key (Gemini / OpenAI)"
-msgstr ""
+msgstr "Chave de API (Gemini / OpenAI)"
 
 #: ui/app.slint
 msgid "Active GPU and renderer"
-msgstr ""
+msgstr "GPU e renderizador em uso"
 
 #: ui/app.slint
 msgid "Activity & Studio Logs"
-msgstr ""
+msgstr "Atividade e registros do Studio"
 
 #: ui/app.slint
 msgid "Also in the menu of the app icon."
-msgstr ""
+msgstr "Também no menu do ícone do aplicativo."
 
 #: ui/app.slint
 msgid "Application Updates"
-msgstr ""
+msgstr "Atualizações do aplicativo"
 
 #: ui/app.slint
 msgid "Applies smooth fonts, dark Wine palette, and Hyprland popup fixes"
-msgstr ""
+msgstr "Aplica fontes suaves, cores escuras no Wine e correções de janelas no Hyprland"
 
 #: ui/app.slint
 msgid "Apply"
-msgstr ""
+msgstr "Aplicar"
+
+#: ui/app.slint
+msgid "Auto (Best Discrete GPU)"
+msgstr "Automática (melhor GPU dedicada)"
 
 #: ui/app.slint
 msgid "Auto-Configure AI Agents"
-msgstr ""
+msgstr "Configurar assistentes de IA"
 
 #: ui/app.slint
 msgid "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio."
-msgstr ""
+msgstr "Instala o Wine e o DXVK, escolhe a melhor GPU, faz login pelo navegador e cria jogos com IA."
 
 #: ui/app.slint
 msgid "Automatically check GitHub Releases for newer Linblox Studio versions."
-msgstr ""
+msgstr "Procura no GitHub versões novas do Linblox Studio."
 
 #: ui/app.slint
 msgid "Base URL (Ollama / Custom OpenAI)"
-msgstr ""
+msgstr "Endereço base (Ollama / OpenAI personalizado)"
 
 #: ui/app.slint
 msgid "Bypass XWayland on Hyprland/Wayland (requires Wine 9+/11+)"
-msgstr ""
+msgstr "Não usa o XWayland no Hyprland/Wayland (exige Wine 9+/11+)"
 
 #: ui/app.slint
 msgid "Check App Updates"
-msgstr ""
+msgstr "Procurar atualizações"
 
 #: ui/app.slint
 msgid "Check for Updates"
-msgstr ""
+msgstr "Procurar atualizações"
 
 #: ui/app.slint
 msgid "Check for updates on startup"
-msgstr ""
+msgstr "Procurar atualizações ao abrir"
+
+#: ui/app.slint
+msgid "Checking CDN..."
+msgstr "Verificando..."
 
 #: ui/app.slint
 msgid "Choose Folder"
-msgstr ""
+msgstr "Escolher pasta"
 
 #: ui/app.slint
 msgid "Choose a local LLM (Ollama), cloud API (Gemini / OpenAI-compatible), or the instant built-in procedural architect."
-msgstr ""
+msgstr "Escolha uma IA no seu computador (Ollama), uma API na nuvem (Gemini ou compatível com OpenAI) ou o gerador instantâneo do Linblox."
 
 #: ui/app.slint
 msgid "Clear Logs"
-msgstr ""
+msgstr "Limpar registros"
 
 #: ui/app.slint
 msgid "Clear Output"
-msgstr ""
+msgstr "Limpar saída"
+
+#: ui/app.slint
+msgid "Click Install or Launch to download"
+msgstr "Clique em Instalar ou Abrir para baixar"
 
 #: ui/app.slint
 msgid "Configure rendering backend, Vulkan DXVK version, and hybrid GPU offload."
-msgstr ""
+msgstr "Escolha o renderizador, a versão do DXVK e a GPU."
 
 #: ui/app.slint
 msgid "Connect Claude Code, Cursor, Antigravity, or Windsurf directly to Roblox Studio for live script editing, 3D building, screenshots, and playtest logs."
-msgstr ""
+msgstr "Conecte o Claude Code, Cursor, Antigravity ou Windsurf ao Roblox Studio para editar scripts, construir em 3D, tirar capturas de tela e ler registros dos testes."
 
 #: ui/app.slint
 msgid "Copy Logs"
-msgstr ""
+msgstr "Copiar registros"
 
 #: ui/app.slint
 msgid "Copy MCP Config JSON"
-msgstr ""
+msgstr "Copiar configuração MCP"
 
 #: ui/app.slint
 msgid "Current: v{}  •  Status: {}"
-msgstr ""
+msgstr "Atual: v{}  •  Situação: {}"
 
 #: ui/app.slint
 msgid "Custom Roblox Studio FFlags (JSON)"
-msgstr ""
+msgstr "FFlags personalizadas do Roblox Studio (JSON)"
 
 #: ui/app.slint
 msgid "Custom Wine Root (when Custom is selected)"
-msgstr ""
+msgstr "Pasta do Wine personalizado"
+
+#: ui/app.slint
+msgid "Custom Wine Root Directory"
+msgstr "Pasta de Wine personalizada"
 
 #: ui/app.slint
 msgid "DPI Scale (optional, e.g. 96, 120, 144)"
-msgstr ""
+msgstr "Escala de DPI (opcional, ex.: 96, 120, 144)"
+
+#: ui/app.slint
+msgid "DXVK (D3D11 over Vulkan — Recommended)"
+msgstr "DXVK (D3D11 sobre Vulkan — recomendado)"
 
 #: ui/app.slint
 msgid "DXVK Version"
-msgstr ""
+msgstr "Versão do DXVK"
 
 #: ui/app.slint
 msgid "Dark Theme & ClearType Fonts"
-msgstr ""
+msgstr "Tema escuro e fontes suaves"
 
 #: ui/app.slint
 msgid "Default"
-msgstr ""
+msgstr "Padrão"
 
 #: ui/app.slint
 msgid "Delete"
-msgstr ""
+msgstr "Apagar"
 
 #: ui/app.slint
 msgid "Describe the Roblox game you want to build..."
-msgstr ""
+msgstr "Descreva o jogo de Roblox que você quer criar..."
 
 #: ui/app.slint
 msgid "Desktop/OAuth: {}"
-msgstr ""
+msgstr "Ícone e login: {}"
+
+#: ui/app.slint
+msgid "Detecting..."
+msgstr "Detectando..."
 
 #: ui/app.slint
 msgid "Dismiss"
-msgstr ""
+msgstr "Fechar"
 
 #: ui/app.slint
 msgid "Edit Last Error"
-msgstr ""
+msgstr "Editar último erro"
 
 #: ui/app.slint
 msgid "Edit Scripts"
@@ -482,43 +966,47 @@ msgstr "Editar scripts"
 
 #: ui/app.slint
 msgid "Enables WINEDEBUG output in studio-latest.log"
-msgstr ""
+msgstr "Grava as mensagens do WINEDEBUG em studio-latest.log"
 
 #: ui/app.slint
 msgid "Explorer"
-msgstr ""
+msgstr "Explorer"
 
 #: ui/app.slint
 msgid "FFlags & Logs"
-msgstr ""
+msgstr "FFlags e registros"
 
 #: ui/app.slint
 msgid "Filter instances..."
-msgstr ""
+msgstr "Filtrar objetos..."
 
 #: ui/app.slint
 msgid "GPU Selection"
-msgstr ""
+msgstr "Escolha da GPU"
 
 #: ui/app.slint
 msgid "Generate & Open in Studio"
-msgstr ""
+msgstr "Criar e abrir no Studio"
 
 #: ui/app.slint
 msgid "Generate Project Only"
-msgstr ""
+msgstr "Só criar o projeto"
 
 #: ui/app.slint
 msgid "Generates a complete .rbxlx place and editable Linux Luau workspace (src/server, src/client, src/shared)."
-msgstr ""
+msgstr "Cria um jogo .rbxlx completo e uma pasta com os scripts Luau para editar no Linux (src/server, src/client, src/shared)."
+
+#: ui/app.slint
+msgid "Google Gemini API"
+msgstr "API do Google Gemini"
 
 #: ui/app.slint
 msgid "Graphics Renderer"
-msgstr ""
+msgstr "Renderizador gráfico"
 
 #: ui/app.slint
 msgid "Graphics, DXVK & GPU Offload"
-msgstr ""
+msgstr "Gráficos, DXVK e GPU"
 
 #: ui/app.slint
 msgid "History & Checks"
@@ -526,83 +1014,107 @@ msgstr "Histórico e revisão"
 
 #: ui/app.slint
 msgid "Install / Update Studio"
-msgstr ""
+msgstr "Instalar / atualizar Studio"
 
 #: ui/app.slint
 msgid "Install Update ({})"
-msgstr ""
+msgstr "Instalar atualização ({})"
 
 #: ui/app.slint
 msgid "Install WebView2"
-msgstr ""
+msgstr "Instalar WebView2"
 
 #: ui/app.slint
 msgid "Installed Studio build"
-msgstr ""
+msgstr "Versão do Studio instalada"
+
+#: ui/app.slint
+msgid "Instant Game Architect (Built-in)"
+msgstr "Gerador instantâneo do Linblox"
 
 #: ui/app.slint
 msgid "Kill Wineserver"
-msgstr ""
+msgstr "Encerrar o Wine"
 
 #: ui/app.slint
 msgid "Language"
-msgstr ""
+msgstr "Idioma"
 
 #: ui/app.slint
 msgid "Launch Roblox Studio"
-msgstr ""
+msgstr "Abrir Roblox Studio"
 
 #: ui/app.slint
 msgid "Leave blank for Template or local Ollama"
-msgstr ""
+msgstr "Deixe vazio para o gerador do Linblox ou Ollama"
 
 #: ui/app.slint
 msgid "Linblox Studio"
-msgstr ""
+msgstr "Linblox Studio"
 
 #: ui/app.slint
 msgid "Linblox Studio is ready."
-msgstr ""
+msgstr "O Linblox Studio está pronto."
 
 #: ui/app.slint
 msgid "Live Roblox CDN"
-msgstr ""
+msgstr "Versão mais nova da Roblox"
 
 #: ui/app.slint
 msgid "Live Studio Output & Luau Command Bar"
-msgstr ""
+msgstr "Saída do Studio ao vivo e comandos Luau"
 
 #: ui/app.slint
 msgid "Live Workspace"
-msgstr ""
+msgstr "Jogo ao vivo"
 
 #: ui/app.slint
 msgid "Live launcher events and Wine/Studio output from studio-latest.log."
-msgstr ""
+msgstr "Eventos do aplicativo e mensagens do Wine e do Studio em studio-latest.log."
 
 #: ui/app.slint
 msgid "Load studio-latest.log"
-msgstr ""
+msgstr "Carregar studio-latest.log"
+
+#: ui/app.slint
+msgid "Local Ollama LLM"
+msgstr "Ollama no seu computador"
 
 #: ui/app.slint
 msgid "MCP Agent Integration (28 Live Studio Tools)"
-msgstr ""
+msgstr "Assistentes de IA via MCP (28 ferramentas do Studio)"
 
 #: ui/app.slint
 msgid "Model"
-msgstr ""
+msgstr "Modelo"
+
+#: ui/app.slint
+msgid "Native Vulkan"
+msgstr "Vulkan nativo"
 
 #: ui/app.slint
 msgid "Native Wine Wayland Driver"
-msgstr ""
+msgstr "Driver Wayland nativo do Wine"
 
 #: ui/app.slint
 msgid "Neon Cyber Obby"
-msgstr ""
+msgstr "Obby cyber neon"
 
 #: ui/app.slint
 msgid "No projects found in ~/Documents/LinbloxProjects yet. Generate one above!"
-msgstr ""
+msgstr "Nenhum projeto na pasta LinbloxProjects ainda. Crie um acima!"
+
+#: ui/app.slint
+msgid "Not checked yet"
+msgstr "Ainda não verificado"
+
+#: ui/app.slint
+msgid "Not installed"
+msgstr "Não instalado"
+
+#: ui/app.slint
+msgid "Not registered"
+msgstr "Não registrados"
 
 #: ui/app.slint
 msgid "Open"
@@ -610,171 +1122,191 @@ msgstr "Abrir"
 
 #: ui/app.slint
 msgid "Open .rbxl / .rbxlx"
-msgstr ""
+msgstr "Abrir .rbxl / .rbxlx"
 
 #: ui/app.slint
 msgid "Open Data Folder"
-msgstr ""
+msgstr "Abrir pasta de dados"
 
 #: ui/app.slint
 msgid "Open Project"
-msgstr ""
+msgstr "Abrir projeto"
 
 #: ui/app.slint
 msgid "Open Projects Folder"
-msgstr ""
+msgstr "Abrir pasta de projetos"
 
 #: ui/app.slint
 msgid "Open a Project from GitHub"
-msgstr ""
+msgstr "Abrir um projeto do GitHub"
 
 #: ui/app.slint
 msgid "Open a place in Roblox Studio and click Refresh to load the live DataModel tree."
-msgstr ""
+msgstr "Abra um jogo no Roblox Studio e clique em Atualizar para ver os objetos dele."
 
 #: ui/app.slint
 msgid "Open regedit"
-msgstr ""
+msgstr "Abrir regedit"
 
 #: ui/app.slint
 msgid "Open winecfg"
-msgstr ""
+msgstr "Abrir winecfg"
+
+#: ui/app.slint
+msgid "OpenAI-Compatible API"
+msgstr "API compatível com OpenAI"
+
+#: ui/app.slint
+msgid "OpenGL"
+msgstr "OpenGL"
 
 #: ui/app.slint
 msgid "Overrides written to ClientAppSettings.json (highest priority over renderer defaults)."
-msgstr ""
+msgstr "Valores gravados em ClientAppSettings.json. Eles valem mais que os padrões do renderizador."
 
 #: ui/app.slint
 msgid "Paste the link of a repository that uses Rojo. Scripts you save on your computer go straight to Studio."
-msgstr ""
+msgstr "Cole o link de um repositório que usa Rojo. Os scripts que você salva no computador vão direto para o Studio."
+
+#: ui/app.slint
+msgid "Patched Studio Wine (Kombucha — Recommended)"
+msgstr "Wine modificado para o Studio (Kombucha — recomendado)"
 
 #: ui/app.slint
 msgid "Play"
-msgstr ""
+msgstr "Testar"
 
 #: ui/app.slint
 msgid "Prompt to Playable Roblox Project"
-msgstr ""
+msgstr "Da descrição ao jogo pronto para testar"
 
 #: ui/app.slint
 msgid "Property (e.g. Color)"
-msgstr ""
+msgstr "Propriedade (ex.: Color)"
 
 #: ui/app.slint
 msgid "Provider"
-msgstr ""
+msgstr "Serviço de IA"
 
 #: ui/app.slint
 msgid "Quick Actions"
-msgstr ""
+msgstr "Ações rápidas"
+
+#: ui/app.slint
+msgid "Ready"
+msgstr "Pronto"
 
 #: ui/app.slint
 msgid "Rebuild .rbxlx"
-msgstr ""
+msgstr "Refazer .rbxlx"
 
 #: ui/app.slint
 msgid "Recent"
-msgstr ""
+msgstr "Recentes"
 
 #: ui/app.slint
 msgid "Redo"
-msgstr ""
+msgstr "Refazer"
 
 #: ui/app.slint
 msgid "Refresh"
-msgstr ""
+msgstr "Atualizar"
 
 #: ui/app.slint
 msgid "Refresh CDN metadata, check for Linblox Studio updates, or register browser OAuth callbacks."
-msgstr ""
+msgstr "Veja se há versões novas do Roblox Studio ou do Linblox Studio."
 
 #: ui/app.slint
 msgid "Refresh Live CDN"
-msgstr ""
+msgstr "Ver versão do Studio"
 
 #: ui/app.slint
 msgid "Register Desktop & OAuth"
-msgstr ""
+msgstr "Registrar ícone e login"
 
 #: ui/app.slint
 msgid "Reset Auth & Publish Cache"
-msgstr ""
+msgstr "Limpar login e publicação"
 
 #: ui/app.slint
 msgid "Roblox Studio for Linux"
-msgstr ""
+msgstr "Roblox Studio para Linux"
 
 #: ui/app.slint
 msgid "Run Luau"
-msgstr ""
+msgstr "Rodar Luau"
 
 #: ui/app.slint
 msgid "Run Luau in Studio (e.g. print(#workspace:GetChildren()))"
-msgstr ""
+msgstr "Rodar Luau no Studio (ex.: print(#workspace:GetChildren()))"
 
 #: ui/app.slint
 msgid "Runs Studio inside a fixed-resolution virtual window"
-msgstr ""
+msgstr "Abre o Studio em uma janela virtual de tamanho fixo"
 
 #: ui/app.slint
 msgid "Same as the system"
-msgstr ""
+msgstr "Igual ao do sistema"
 
 #: ui/app.slint
 msgid "Save Diagnostics File"
-msgstr ""
+msgstr "Salvar diagnóstico"
 
 #: ui/app.slint
 msgid "Save FFlags"
-msgstr ""
+msgstr "Salvar FFlags"
 
 #: ui/app.slint
 msgid "Save Script"
-msgstr ""
+msgstr "Salvar script"
 
 #: ui/app.slint
 msgid "Sci-Fi Tycoon"
-msgstr ""
+msgstr "Tycoon futurista"
 
 #: ui/app.slint
 msgid "Select an instance in Explorer"
-msgstr ""
+msgstr "Selecione um objeto no Explorer"
 
 #: ui/app.slint
 msgid "Sets DFIntTaskSchedulerTargetFps = 240"
-msgstr ""
+msgstr "Define DFIntTaskSchedulerTargetFps = 240"
 
 #: ui/app.slint
 msgid "Settings & Wine"
-msgstr ""
+msgstr "Configurações e Wine"
 
 #: ui/app.slint
 msgid "Some messages change the next time you open the app."
-msgstr ""
+msgstr "Algumas mensagens mudam na próxima vez que você abrir o aplicativo."
 
 #: ui/app.slint
 msgid "Spawn ready-to-play 3D prefabs or open/rebuild existing projects in ~/Documents/LinbloxProjects."
-msgstr ""
+msgstr "Crie modelos 3D prontos para testar ou abra e refaça projetos da pasta LinbloxProjects."
 
 #: ui/app.slint
 msgid "Speed Simulator"
-msgstr ""
+msgstr "Simulador de velocidade"
 
 #: ui/app.slint
 msgid "Stop"
-msgstr ""
+msgstr "Parar"
 
 #: ui/app.slint
 msgid "Studio"
-msgstr ""
+msgstr "Studio"
 
 #: ui/app.slint
 msgid "Studio Live"
-msgstr ""
+msgstr "Studio conectado"
 
 #: ui/app.slint
 msgid "Survival Arena"
-msgstr ""
+msgstr "Arena de sobrevivência"
+
+#: ui/app.slint
+msgid "System Wine (/usr/bin/wine)"
+msgstr "Wine do sistema (/usr/bin/wine)"
 
 #: ui/app.slint
 msgid "Undo"
@@ -782,11 +1314,11 @@ msgstr "Desfazer"
 
 #: ui/app.slint
 msgid "Unlock 240 FPS"
-msgstr ""
+msgstr "Liberar 240 FPS"
 
 #: ui/app.slint
 msgid "Update Now"
-msgstr ""
+msgstr "Atualizar agora"
 
 #: ui/app.slint
 msgid "Update {} ready"
@@ -794,127 +1326,131 @@ msgstr "Atualização {} pronta"
 
 #: ui/app.slint
 msgid "Value (e.g. [0,170,255] or true or Neon)"
-msgstr ""
+msgstr "Valor (ex.: [0,170,255], true ou Neon)"
 
 #: ui/app.slint
 msgid "Verbose Wine Debug Logs"
-msgstr ""
+msgstr "Registros detalhados do Wine"
 
 #: ui/app.slint
 msgid "Virtual Desktop Resolution"
-msgstr ""
+msgstr "Tamanho da área virtual"
 
 #: ui/app.slint
 msgid "Waiting for Studio"
-msgstr ""
+msgstr "Esperando o Studio"
 
 #: ui/app.slint
 msgid "Wine Prefix & Desktop Utilities"
-msgstr ""
+msgstr "Ferramentas do Wine e do sistema"
 
 #: ui/app.slint
 msgid "Wine Runtime"
-msgstr ""
+msgstr "Versão do Wine"
 
 #: ui/app.slint
 msgid "Wine Source"
-msgstr ""
+msgstr "Origem do Wine"
 
 #: ui/app.slint
 msgid "Wine Virtual Desktop"
-msgstr ""
+msgstr "Área de trabalho virtual do Wine"
 
 #: ui/app.slint
 msgid "Wine and desktop OAuth"
-msgstr ""
+msgstr "Wine, ícone e login"
+
+#: ui/app.slint
+msgid "WineD3D (D3D11 over OpenGL)"
+msgstr "WineD3D (D3D11 sobre OpenGL)"
 
 #: ui/app.slint
 msgid "Working..."
-msgstr ""
+msgstr "Trabalhando..."
 
 #: ui/app.slint
 msgid "http://127.0.0.1:11434"
-msgstr ""
+msgstr "http://127.0.0.1:11434"
 
 #: ui/app.slint
 msgid "https://github.com/user/game"
-msgstr ""
+msgstr "https://github.com/usuario/jogo"
 
 #: ui/app.slint
 msgid "llama3:latest / gemini-2.5-flash"
-msgstr ""
+msgstr "llama3:latest / gemini-2.5-flash"
 
 #: ui/app.slint
 msgid "v{} • Linux"
-msgstr ""
+msgstr "v{} • Linux"
 
 #: ui/history.slint
 msgid "Check"
-msgstr ""
+msgstr "Revisar"
 
 #: ui/history.slint
 msgid "Check Before Publishing"
-msgstr ""
+msgstr "Revisão antes de publicar"
 
 #: ui/history.slint
 msgid "Check Latest Copy"
-msgstr ""
+msgstr "Revisar última cópia"
 
 #: ui/history.slint
 msgid "Checking..."
-msgstr ""
+msgstr "Revisando..."
 
 #: ui/history.slint
 msgid "Choose File"
-msgstr ""
+msgstr "Escolher arquivo"
 
 #: ui/history.slint
 msgid "Copies of Your Games"
-msgstr ""
+msgstr "Cópias dos seus jogos"
 
 #: ui/history.slint
 msgid "Every change an assistant made through Linblox Studio. Select one to compare before and after."
-msgstr ""
+msgstr "Cada mudança que um assistente fez pelo Linblox Studio. Selecione uma para comparar o antes e o depois."
 
 #: ui/history.slint
 msgid "Finds scripts with errors, loose parts, hidden code and screens that don't fit on phones. Nothing is changed or sent."
-msgstr ""
+msgstr "Encontra scripts com erros, peças soltas, código escondido e telas que não cabem no celular. Nada é alterado nem enviado."
 
 #: ui/history.slint
 msgid "No changes yet. Connect an assistant in AI Studio to start."
-msgstr ""
+msgstr "Nenhuma mudança ainda. Conecte um assistente em Estúdio de IA para começar."
 
 #: ui/history.slint
 msgid "No copies yet. The first one appears about 5 minutes after you start editing a game."
-msgstr ""
+msgstr "Nenhuma cópia ainda. A primeira aparece cerca de 5 minutos depois que você começa a editar um jogo."
 
 #: ui/history.slint
 msgid "Open Copy"
-msgstr ""
+msgstr "Abrir cópia"
 
 #: ui/history.slint
 msgid "Saved while Studio is open. Opening a copy creates a new file, so your current game stays as it is."
-msgstr ""
+msgstr "Salvas enquanto o Studio está aberto. Abrir uma cópia cria um arquivo novo, e seu jogo atual fica como está."
 
 #: ui/history.slint
 msgid "Undone"
-msgstr ""
+msgstr "Desfeita"
 
 #: ui/history.slint
 msgid "What the AI Changed"
-msgstr ""
+msgstr "O que a IA mudou"
 
 #: ui/launch.slint
 msgid "Cancel"
-msgstr ""
+msgstr "Cancelar"
 
 #: ui/launch.slint
 msgid "Checking for updates..."
-msgstr ""
+msgstr "Procurando atualizações..."
 
 #: ui/launch.slint
 msgid "Close"
-msgstr ""
+msgstr "Fechar"
 
 #: ui/launch.slint
 msgid "It opens by itself when ready."

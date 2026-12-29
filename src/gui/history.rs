@@ -7,7 +7,7 @@ use super::{
 use crate::bootstrap::build_http_client;
 use crate::check::check_file;
 use crate::history::{self, Change};
-use crate::i18n::{mark, t, tf};
+use crate::i18n::{error, mark, t, tf};
 use crate::paths::AppPaths;
 use crate::rojo::{self, Source};
 use crate::{editor, recent};
@@ -135,7 +135,7 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
 fn report(weak: &Weak<AppWindow>, result: Result<String>) {
     update_ui(weak, move |w| match result {
         Ok(message) => show_toast(&w, &message, false),
-        Err(e) => show_toast(&w, &format!("{e:#}"), true),
+        Err(e) => show_toast(&w, &error(&e), true),
     });
 }
 
@@ -246,7 +246,7 @@ fn start_check(weak: &Weak<AppWindow>, rt: &Arc<Runtime>, place: PathBuf) {
             w.set_checking(false);
             let report = match result {
                 Ok(report) => report,
-                Err(e) => return show_toast(&w, &format!("{e:#}"), true),
+                Err(e) => return show_toast(&w, &error(&e), true),
             };
             let verdict = match report.findings.len() {
                 0 => t("No common problems found."),
@@ -297,7 +297,7 @@ async fn studio(
         .bridge
         .execute_studio_rpc(action.to_string(), params, Duration::from_secs(10))
         .await
-        .map_err(|e| format!("{e:#}"))?;
+        .map_err(|e| error(&e))?;
     if answer.ok {
         Ok(answer.data)
     } else {

@@ -3,6 +3,7 @@ use crate::config::{AppConfig, InstallState};
 use crate::desktop;
 use crate::dxvk::{ensure_dxvk_installed, remove_local_dxvk_dlls};
 use crate::history;
+use crate::i18n::tf;
 use crate::paths::AppPaths;
 use crate::plugin::install_studio_ai_plugin;
 use crate::recent;
@@ -90,7 +91,10 @@ pub async fn bootstrap_studio(
     if let Some(cb) = &on_progress {
         cb(ProgressEvent {
             stage: "Ready".to_string(),
-            detail: format!("Roblox Studio {version} ({guid}) + Linblox AI Plugin ready."),
+            detail: tf(
+                "Roblox Studio {} ({}) + Linblox AI Plugin ready.",
+                &[&version, &guid],
+            ),
             fraction: 1.0,
         });
     }
@@ -139,7 +143,7 @@ pub async fn bootstrap_and_launch(
     if let Some(cb) = &on_progress {
         cb(ProgressEvent {
             stage: "Launching Studio".to_string(),
-            detail: format!("Starting RobloxStudioBeta.exe ({})...", outcome.version),
+            detail: tf("Starting RobloxStudioBeta.exe ({})...", &[&outcome.version]),
             fraction: 1.0,
         });
     }

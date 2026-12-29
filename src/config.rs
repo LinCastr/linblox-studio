@@ -1,3 +1,4 @@
+use crate::i18n::mark;
 use crate::paths::{write_private, AppPaths};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -24,10 +25,10 @@ impl Renderer {
 
     pub fn label(self) -> &'static str {
         match self {
-            Renderer::Dxvk => "DXVK (D3D11 over Vulkan — Recommended)",
-            Renderer::Vulkan => "Native Vulkan",
-            Renderer::D3d11 => "WineD3D (D3D11 over OpenGL)",
-            Renderer::OpenGl => "OpenGL",
+            Renderer::Dxvk => mark("DXVK (D3D11 over Vulkan — Recommended)"),
+            Renderer::Vulkan => mark("Native Vulkan"),
+            Renderer::D3d11 => mark("WineD3D (D3D11 over OpenGL)"),
+            Renderer::OpenGl => mark("OpenGL"),
         }
     }
 
@@ -40,7 +41,7 @@ impl Renderer {
         match self {
             Renderer::Dxvk | Renderer::D3d11 => "D3D11",
             Renderer::Vulkan => "Vulkan",
-            Renderer::OpenGl => "OpenGL",
+            Renderer::OpenGl => mark("OpenGL"),
         }
     }
 }

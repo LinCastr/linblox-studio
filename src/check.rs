@@ -1,6 +1,6 @@
 //! Looks for common problems in a place file before it is published. Nothing is changed or sent.
 
-use crate::i18n::mark;
+use crate::i18n::{mark, tf};
 use anyhow::{bail, Context, Result};
 use rbx_dom_weak::types::{Ref, Variant};
 use rbx_dom_weak::{ustr, Instance, WeakDom};
@@ -271,10 +271,9 @@ fn too_big_for_phones<'a>(dom: &'a WeakDom, screen: &Instance) -> Vec<&'a Instan
 fn syntax_error(source: &str) -> Option<String> {
     let parsed = full_moon::parse_fallible(source, full_moon::LuaVersion::luau());
     let error = parsed.errors().first()?;
-    Some(format!(
+    Some(tf(
         "line {}: {}",
-        error.range().0.line(),
-        error.error_message()
+        &[&error.range().0.line(), &error.error_message()],
     ))
 }
 

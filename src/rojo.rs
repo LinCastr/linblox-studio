@@ -1,6 +1,7 @@
 //! Opens Rojo projects, from a GitHub link or a folder, and keeps their scripts in sync with Studio.
 
 use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
+use crate::i18n::{t, tf};
 use crate::paths::AppPaths;
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -166,7 +167,7 @@ pub async fn prepare(
         branch,
     } = source
     {
-        report(format!("Getting {owner}/{repo} from GitHub..."));
+        report(tf("Getting {}/{} from GitHub...", &[&owner, &repo]));
         let folder = source.folder(paths);
         let url = format!("https://github.com/{owner}/{repo}.git");
         let branch = branch.clone();
@@ -176,7 +177,7 @@ pub async fn prepare(
 
     let project = source.project_file(paths)?;
 
-    report("Preparing Rojo...".to_string());
+    report(t("Preparing Rojo..."));
     let rojo = ensure_installed(client, paths).await?;
     if let Err(e) = ensure_plugin(client, paths).await {
         tracing::warn!("Could not install the Rojo plugin: {e:#}");
@@ -185,7 +186,7 @@ pub async fn prepare(
     // Studio saves into this file, so building it again would throw away the user's work.
     let place = source.place_file(paths);
     if !place.exists() {
-        report("Building the place...".to_string());
+        report(t("Building the place..."));
         let out = place.clone();
         tokio::task::spawn_blocking(move || build_place(&rojo, &project, &out)).await??;
     }
@@ -243,10 +244,10 @@ fn download_or_update(url: &str, branch: Option<&str>, folder: &Path) -> Result<
     }
     let cloned = run_git(cmd.arg("--").arg(url).arg(folder))?;
     if !cloned.status.success() {
-        bail!(
+        bail!(tf(
             "Could not download the project. Check the link. If the repository is private, sign in to GitHub with \"gh auth login\" first.\n\nDetails: {}",
-            String::from_utf8_lossy(&cloned.stderr).trim()
-        );
+            &[&String::from_utf8_lossy(&cloned.stderr).trim()],
+        ));
     }
     Ok(())
 }
@@ -374,7 +375,10 @@ impl Drop for Server {
 pub fn serve(paths: &AppPaths, source: &Source) -> Result<Server> {
     let project = source.project_file(paths)?;
     if std::net::TcpListener::bind(("127.0.0.1", PORT)).is_err() {
-        bail!("another project is already syncing on port {PORT}");
+        bail!(tf(
+            "Another project is already syncing on port {}",
+            &[&PORT]
+        ));
     }
     let log = fs::File::create(paths.logs_dir.join("rojo-latest.log"))?;
     let mut cmd = Command::new(program(paths));

@@ -1,4 +1,5 @@
 use crate::config::{AppConfig, InstallState};
+use crate::i18n::{mark, t, tf};
 use crate::paths::AppPaths;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{stream, StreamExt};
@@ -451,7 +452,11 @@ pub async fn ensure_studio_deployment(
         }
     };
 
-    emit("Checking Updates", "Querying Roblox Studio CDN...", 0.02);
+    emit(
+        mark("Checking Updates"),
+        &t("Querying Roblox Studio CDN..."),
+        0.02,
+    );
 
     let state = InstallState::load(paths);
     let installed = state
@@ -472,8 +477,11 @@ pub async fn ensure_studio_deployment(
 
     if !force_reinstall && studio_exe.exists() {
         emit(
-            "Configuring Studio",
-            &format!("Studio {version_str} ({guid}) already installed; updating FFlags"),
+            mark("Configuring Studio"),
+            &tf(
+                "Studio {} ({}) already installed; updating FFlags",
+                &[&version_str, &guid],
+            ),
             0.85,
         );
         write_app_settings(&version_dir)?;
@@ -482,8 +490,11 @@ pub async fn ensure_studio_deployment(
     }
 
     emit(
-        "Fetching Manifest",
-        &format!("Downloading package manifest for {version_str} ({guid})..."),
+        mark("Fetching Manifest"),
+        &tf(
+            "Downloading package manifest for {} ({})...",
+            &[&version_str, &guid],
+        ),
         0.05,
     );
 
@@ -527,8 +538,11 @@ pub async fn ensure_studio_deployment(
     let completed_dl = Arc::new(AtomicUsize::new(0));
 
     emit(
-        "Downloading Packages",
-        &format!("Downloading {total} Studio packages from Roblox CDN..."),
+        mark("Downloading Packages"),
+        &tf(
+            "Downloading {} Studio packages from Roblox CDN...",
+            &[&total],
+        ),
         0.08,
     );
 
@@ -566,7 +580,7 @@ pub async fn ensure_studio_deployment(
                     let frac = 0.08 + 0.52 * (done as f64 / total as f64);
                     cb(ProgressEvent {
                         stage: "Downloading Packages".to_string(),
-                        detail: format!("[{done}/{total}] Verified {}", pkg.name),
+                        detail: tf("[{}/{}] Verified {}", &[&done, &total, &pkg.name]),
                         fraction: frac,
                     });
                 }
@@ -605,8 +619,8 @@ pub async fn ensure_studio_deployment(
 
         let frac = 0.60 + 0.25 * ((idx + 1) as f64 / total as f64);
         emit(
-            "Extracting Studio",
-            &format!("[{}/{total}] Extracting {}...", idx + 1, pkg.name),
+            mark("Extracting Studio"),
+            &tf("[{}/{}] Extracting {}...", &[&(idx + 1), &total, &pkg.name]),
             frac,
         );
 
@@ -617,8 +631,8 @@ pub async fn ensure_studio_deployment(
     }
 
     emit(
-        "Configuring Studio",
-        "Writing AppSettings.xml and Fast Flags...",
+        mark("Configuring Studio"),
+        &t("Writing AppSettings.xml and Fast Flags..."),
         0.87,
     );
     write_app_settings(&staging_dir)?;

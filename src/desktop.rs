@@ -126,7 +126,9 @@ fn desktop_entry_with(binary_path: &Path, recent: &[String]) -> String {
             "Type=Application\n",
             "Name=Linblox Studio\n",
             "GenericName=Roblox Studio & AI Game Creator\n",
+            "GenericName[pt_BR]=Roblox Studio e criador de jogos com IA\n",
             "Comment=Create Roblox games on Linux with Wine, DXVK, and AI\n",
+            "Comment[pt_BR]=Crie jogos de Roblox no Linux com Wine, DXVK e IA\n",
             "Exec=\"{bin}\" launch %u\n",
             "Icon=linblox-studio\n",
             "Terminal=false\n",
@@ -137,6 +139,7 @@ fn desktop_entry_with(binary_path: &Path, recent: &[String]) -> String {
             "Actions={actions}Manager;\n\n",
             "[Desktop Action Manager]\n",
             "Name=Open Linblox Studio Settings & AI Creator\n",
+            "Name[pt_BR]=Abrir configurações do Linblox Studio\n",
             "Exec=\"{bin}\" gui\n"
         ),
         bin = bin_escaped,

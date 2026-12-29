@@ -41,6 +41,8 @@ Remove it with `sudo pacman -R linblox-studio` or `sudo dnf remove linblox-studi
 
 Clicking the icon always opens Roblox Studio directly. For graphics, Wine and AI settings, right-click the icon and choose **Open Linblox Studio Settings & AI Creator**.
 
+Linblox Studio speaks English and Brazilian Portuguese. It follows your system, and you can change it in **Settings & Wine**. Roblox Studio keeps its own language.
+
 ### Open a project from GitHub
 
 If your game's code is in a repository that uses [Rojo](https://rojo.space), open the settings, paste the link in **Open a Project from GitHub** and press **Open Project**. You can also run `linblox-studio launch https://github.com/user/game`, or use a folder instead of a link.

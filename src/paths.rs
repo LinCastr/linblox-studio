@@ -5,7 +5,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const APP_SLUG: &str = "linblox-studio";
-pub const AFFILIATION_NOTICE: &str = "Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation.";
+pub const AFFILIATION_NOTICE: &str = crate::i18n::mark("Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation.");
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {

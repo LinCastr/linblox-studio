@@ -2,7 +2,9 @@
 Type=Application
 Name=Linblox Studio
 GenericName=Roblox Studio & AI Game Creator
+GenericName[pt_BR]=Roblox Studio e criador de jogos com IA
 Comment=Create Roblox games on Linux with Wine, DXVK, and AI
+Comment[pt_BR]=Crie jogos de Roblox no Linux com Wine, DXVK e IA
 Exec=linblox-studio launch %u
 Icon=linblox-studio
 Terminal=false
@@ -15,4 +17,5 @@ X-AppImage-Version=0.9.3
 
 [Desktop Action Manager]
 Name=Open Linblox Studio Settings & AI Creator
+Name[pt_BR]=Abrir configurações do Linblox Studio
 Exec=linblox-studio gui

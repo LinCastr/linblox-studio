@@ -14,8 +14,12 @@ RUST = [
     re.compile(r"\b(?:t|tf|mark)\(\s*" + STRING),
     re.compile(r"\bshow_toast\(\s*&w,\s*" + STRING),
     re.compile(r"\bstage: " + STRING),
+    re.compile(r"\bfinish_task_error\(\s*&ui_weak,\s*" + STRING),
     re.compile(r"\bnotify\(\s*" + STRING + r",\s*(?:&|" + STRING + ")"),
 ]
+# Errors that the window shows, in the files that raise them.
+ERRORS = re.compile(r"(?:\.context|\bbail!)\(\s*" + STRING + r"\s*,?\s*\)")
+WITH_ERRORS = {"gui/history.rs", "check.rs", "editor.rs", "history.rs", "rojo.rs"}
 HEADER = '''msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\\n"
@@ -31,7 +35,8 @@ def collect():
             found.setdefault(match[1], f"ui/{path.name}")
     for path in sorted((ROOT / "src").rglob("*.rs")):
         code = path.read_text().split("#[cfg(test)]")[0]
-        for pattern in RUST:
+        shown = str(path.relative_to(ROOT / "src")) in WITH_ERRORS
+        for pattern in RUST + [ERRORS] * shown:
             for match in pattern.finditer(code):
                 for text in filter(None, match.groups()):
                     if re.search("[A-Za-z]{2}", text):

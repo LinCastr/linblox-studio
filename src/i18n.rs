@@ -73,6 +73,12 @@ pub fn tf(text: &str, values: &[&dyn std::fmt::Display]) -> String {
     filled
 }
 
+/// An error with its causes, each one in the user's language when there is a translation.
+pub fn error(error: &anyhow::Error) -> String {
+    let causes: Vec<String> = error.chain().map(|cause| t(&cause.to_string())).collect();
+    causes.join(": ")
+}
+
 fn parse_po(po: &str) -> HashMap<String, String> {
     let quoted = |line: &str, key: &str| {
         let text = line.strip_prefix(key)?.strip_prefix('"')?;
