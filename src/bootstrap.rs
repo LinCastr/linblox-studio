@@ -1,11 +1,15 @@
 use crate::cdn::{ensure_studio_deployment, ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, InstallState};
+use crate::desktop;
 use crate::dxvk::{ensure_dxvk_installed, remove_local_dxvk_dlls};
+use crate::history;
 use crate::paths::AppPaths;
 use crate::plugin::install_studio_ai_plugin;
+use crate::recent;
 use crate::rojo::{self, Source};
 use crate::wine::{prepare_prefix, resolve_wine_bins, spawn_studio_process, WineBins};
 use anyhow::Result;
+use std::path::Path;
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -123,6 +127,7 @@ pub async fn bootstrap_and_launch(
         }
     }
 
+    let original = args;
     let mut args = args.to_vec();
     if let Some(source) = args.first().and_then(|a| Source::parse(a)) {
         let client = build_http_client()?;
@@ -139,5 +144,12 @@ pub async fn bootstrap_and_launch(
         });
     }
 
+    if let Some(item) = original.first() {
+        if let Err(e) = recent::remember(paths, item) {
+            tracing::warn!("Could not remember the opened place: {e:#}");
+        }
+        desktop::refresh_recent();
+    }
+    history::watch_places(paths, args.first().map(Path::new));
     spawn_studio_process(&outcome.wine_bins, paths, config, &outcome.guid, &args)
 }

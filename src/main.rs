@@ -3,14 +3,17 @@ mod bootstrap;
 mod bridge;
 mod camera;
 mod cdn;
+mod check;
 mod config;
 mod crash;
 mod desktop;
 mod diagnostics;
 mod display;
 mod dxvk;
+mod editor;
 mod gpu;
 mod gui;
+mod history;
 mod hyprland;
 mod logs;
 mod mcp;
@@ -19,6 +22,7 @@ mod paths;
 mod plugin;
 mod prefabs;
 mod rbxlx;
+mod recent;
 mod rojo;
 mod stuck_buttons;
 mod updater;
@@ -106,6 +110,11 @@ enum Commands {
     Status,
     /// Save a ZIP with system details and logs, without login data, to attach to a problem report
     Diagnostics,
+    /// Look for common problems in a place file before publishing it. Nothing is changed or sent
+    Check {
+        /// Place file (.rbxl/.rbxlx)
+        place: PathBuf,
+    },
     /// Install `.desktop` entry, SVG icon, `.rbxl` MIME types, and `roblox-studio-auth://` login handler
     DesktopInstall,
     /// Open `winecfg` inside the Studio Wine prefix
@@ -321,6 +330,29 @@ fn main() -> Result<()> {
                 &load_or_create_bridge_token(&paths)?,
             );
             rt.block_on(run_bridge_server(config.ai.bridge_port, state))
+        }
+        Commands::Check { place } => {
+            let report = check::check_file(&place)?;
+            println!("{} parts, {} scripts", report.parts, report.scripts);
+            for finding in &report.findings {
+                let mark = if finding.problem.is_serious() {
+                    "✗"
+                } else {
+                    "!"
+                };
+                println!("\n{mark} {}", finding.problem.title());
+                println!("  {}", finding.problem.advice());
+                for place in finding.places.iter().take(10) {
+                    println!("  - {place}");
+                }
+                if finding.places.len() > 10 {
+                    println!("  and {} more", finding.places.len() - 10);
+                }
+            }
+            if report.findings.is_empty() {
+                println!("✓ No common problems found");
+            }
+            Ok(())
         }
         Commands::Mcp => rt.block_on(mcp::run_mcp_stdio_server(&paths, &config)),
         Commands::McpConfig { install } => {

@@ -4,6 +4,7 @@ use crate::bridge::{
     PLAYTEST_POLL_TIMEOUT_SECS,
 };
 use crate::config::AppConfig;
+use crate::history;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use anyhow::Result;
@@ -319,9 +320,48 @@ async fn dispatch_tool_call(
         | "patch_script" | "search_scripts" | "create_instance" | "set_properties"
         | "clone_instance" | "move_instance" | "delete_instance" | "set_lighting"
         | "set_camera" | "undo" | "redo" | "run_luau" | "get_selection" | "set_selection"
-        | "insert_asset" => call_studio_rpc(ctx, name, args).await,
+        | "insert_asset" => call_and_remember(ctx, name, args).await,
         _ => Err(format!("Unknown tool: {name}")),
     }
+}
+
+/// Calls Studio and, if the game may have changed, records how, so the user can review and undo it.
+async fn call_and_remember(
+    ctx: &McpContext,
+    action: &str,
+    params: Value,
+) -> std::result::Result<Value, String> {
+    if !history::changes_the_game(action) {
+        return call_studio_rpc(ctx, action, params).await;
+    }
+    let read = |path: Value| async move {
+        call_studio_rpc(ctx, "read_script", json!({ "path": path })).await
+    };
+    let mut known = true;
+    let mut before = None;
+    if let (true, Some(path)) = (history::touches_a_script(action), params.get("path")) {
+        match read(path.clone()).await {
+            Ok(script) => before = Some(script),
+            // Any other failure says nothing about what was there, so undoing would be a guess.
+            Err(e) => known = e.contains("not found"),
+        }
+    }
+    let answer = call_studio_rpc(ctx, action, params.clone()).await?;
+    let mut after = None;
+    if let (true, Some(path)) = (
+        known && history::leaves_a_script(action, &params),
+        answer.get("path"),
+    ) {
+        after = read(path.clone()).await.ok();
+        if after.is_none() {
+            before = None;
+        }
+    }
+    let change = history::Change::new(action, &params, &answer, before.as_ref(), after.as_ref());
+    if let Err(e) = history::record_change(&ctx.paths, &change) {
+        tracing::warn!("Could not record what the AI changed: {e:#}");
+    }
+    Ok(answer)
 }
 
 async fn call_studio_rpc(

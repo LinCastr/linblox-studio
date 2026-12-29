@@ -12,7 +12,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -114,6 +114,9 @@ pub struct BridgeState {
     next_cmd_id: Arc<AtomicU64>,
     studio_logs: Arc<Mutex<VecDeque<StudioLogEntry>>>,
     last_studio_heartbeat_ms: Arc<AtomicU64>,
+    /// Set while another Linblox process holds the port, and with it the connection to Studio.
+    other_owner: Arc<RwLock<Option<u16>>>,
+    clear_other_logs: Arc<AtomicBool>,
 }
 
 impl BridgeState {
@@ -130,6 +133,8 @@ impl BridgeState {
             next_cmd_id: Arc::new(AtomicU64::new(1)),
             studio_logs: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_STUDIO_LOGS))),
             last_studio_heartbeat_ms: Arc::new(AtomicU64::new(0)),
+            other_owner: Arc::new(RwLock::new(None)),
+            clear_other_logs: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -183,6 +188,8 @@ impl BridgeState {
         let mut guard = self.studio_logs.lock().unwrap();
         let n = guard.len();
         guard.clear();
+        self.clear_other_logs
+            .store(self.other_owner.read().unwrap().is_some(), Ordering::SeqCst);
         n
     }
 
@@ -193,6 +200,26 @@ impl BridgeState {
         params: Value,
         timeout: Duration,
     ) -> Result<StudioRpcResult> {
+        let other_owner = *self.other_owner.read().unwrap();
+        if let Some(port) = other_owner {
+            let body = json!({
+                "action": action,
+                "params": params,
+                "timeout_ms": timeout.as_millis() as u64,
+            });
+            let answer: Value = self
+                .ask_owner(port, "/rpc", Some(body), timeout + Duration::from_secs(2))
+                .await?;
+            // Without an id, the bridge itself is answering: Studio never got the command.
+            if answer.get("id").is_none() {
+                return Err(anyhow!(answer["error"]
+                    .as_str()
+                    .unwrap_or("Studio did not answer")
+                    .to_string()));
+            }
+            return Ok(serde_json::from_value(answer)?);
+        }
+
         let id = self.next_cmd_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
 
@@ -226,6 +253,44 @@ impl BridgeState {
                 }
             }
         }
+    }
+
+    async fn ask_owner(
+        &self,
+        port: u16,
+        path: &str,
+        body: Option<Value>,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let client = reqwest::Client::builder().timeout(timeout).build()?;
+        let url = format!("http://127.0.0.1:{port}{path}");
+        let request = match body {
+            Some(body) => client.post(url).json(&body),
+            None => client.get(url),
+        };
+        let answer = request
+            .header(BRIDGE_TOKEN_HEADER, &*self.token)
+            .send()
+            .await?;
+        Ok(answer.json().await?)
+    }
+
+    /// Copies what the other process knows about Studio, so this window shows the same.
+    async fn mirror_owner(&self, port: u16) -> Result<()> {
+        let quick = Duration::from_secs(2);
+        if self.clear_other_logs.swap(false, Ordering::SeqCst) {
+            self.ask_owner(port, "/studio/logs/clear", Some(json!({})), quick)
+                .await?;
+        }
+        let status = self.ask_owner(port, "/studio/status", None, quick).await?;
+        if status["connected"] == true {
+            self.touch_studio_heartbeat();
+        }
+        let path = format!("/studio/logs?limit={MAX_STUDIO_LOGS}");
+        let mut logs = self.ask_owner(port, &path, None, quick).await?;
+        let entries: VecDeque<StudioLogEntry> = serde_json::from_value(logs["entries"].take())?;
+        *self.studio_logs.lock().unwrap() = entries;
+        Ok(())
     }
 
     /// Pops the next queued command for the Studio plugin, long-polling up to `max_wait`.
@@ -302,16 +367,26 @@ struct ActiveProjectRequest {
 }
 
 /// Runs the local HTTP AI, Live-Sync & Bidirectional Studio RPC Bridge (`http://127.0.0.1:<port>`).
-/// Returns `Ok(true)` if bound and served, or `Ok(false)` if another bridge instance is already bound.
+/// While another Linblox process holds the port, goes through it, and takes over when it closes.
 pub async fn run_bridge_server(port: u16, state: BridgeState) -> Result<()> {
     let addr = format!("127.0.0.1:{port}");
-    let listener = match TcpListener::bind(&addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!("Bridge port {addr} already bound ({e}); reusing existing instance.");
-            return Ok(());
+    let listener = loop {
+        match TcpListener::bind(&addr).await {
+            Ok(listener) => break listener,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                let before = state.other_owner.write().unwrap().replace(port);
+                if before.is_none() {
+                    tracing::info!("Bridge port {addr} is in use; going through that process.");
+                }
+                if let Err(e) = state.mirror_owner(port).await {
+                    tracing::debug!("The process on {addr} did not answer: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Err(e) => return Err(e.into()),
         }
     };
+    *state.other_owner.write().unwrap() = None;
     tracing::info!("Linblox AI & MCP Studio Bridge listening on http://{addr}");
     serve_bridge(listener, state).await
 }
@@ -1050,5 +1125,55 @@ mod tests {
         assert!(err.is_err());
         assert!(state.pending_commands.lock().unwrap().is_empty());
         assert!(state.inflight_responses.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_second_window_reaches_studio_and_takes_over_when_the_first_closes() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let first = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
+        let first_task = tokio::spawn(run_bridge_server(port, first.clone()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        first.touch_studio_heartbeat();
+        first.push_studio_logs(vec![StudioLogEntry {
+            level: "output".into(),
+            message: "hello".into(),
+            timestamp_ms: 1,
+        }]);
+
+        let second = BridgeState::new(AiSettings::default(), None, TEST_TOKEN);
+        tokio::spawn(run_bridge_server(port, second.clone()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(second.studio_connection_status().0);
+        assert_eq!(second.recent_studio_logs(10, None)[0].message, "hello");
+
+        let answering = first.clone();
+        tokio::spawn(async move {
+            let cmd = answering
+                .poll_next_command(Duration::from_secs(3))
+                .await
+                .unwrap();
+            answering.complete_rpc(StudioRpcResult {
+                id: cmd.id,
+                ok: true,
+                data: json!({ "action": cmd.action }),
+                error: None,
+            });
+        });
+        let answer = second
+            .execute_studio_rpc("get_tree".into(), json!({}), Duration::from_secs(3))
+            .await
+            .unwrap();
+        assert_eq!(answer.data["action"], "get_tree");
+
+        first_task.abort();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let status = format!(
+            "GET /studio/status HTTP/1.1\r\nHost: localhost\r\n{BRIDGE_TOKEN_HEADER}: {TEST_TOKEN}\r\n\r\n"
+        );
+        assert_eq!(status_of(&format!("127.0.0.1:{port}"), status).await, "200");
     }
 }

@@ -91,6 +91,19 @@ impl Source {
         }
     }
 
+    pub fn project_file(&self, paths: &AppPaths) -> Result<PathBuf> {
+        let folder = match self {
+            Self::Local(file) => return Ok(file.clone()),
+            Self::GitHub { .. } => self.folder(paths),
+        };
+        find_project_file(&folder).with_context(|| {
+            format!(
+                "This is not a Rojo project: {} has no default.project.json",
+                folder.display()
+            )
+        })
+    }
+
     /// The place built from the project. It is outside the folder so it never shows up in Git.
     pub fn place_file(&self, paths: &AppPaths) -> PathBuf {
         let folder = self.folder(paths);
@@ -161,13 +174,7 @@ pub async fn prepare(
             .await??;
     }
 
-    let folder = source.folder(paths);
-    let project = find_project_file(&folder).with_context(|| {
-        format!(
-            "This is not a Rojo project: {} has no default.project.json",
-            folder.display()
-        )
-    })?;
+    let project = source.project_file(paths)?;
 
     report("Preparing Rojo...".to_string());
     let rojo = ensure_installed(client, paths).await?;
@@ -269,19 +276,24 @@ fn asset_url(asset: &str) -> String {
     format!("https://github.com/rojo-rbx/rojo/releases/download/v{VERSION}/{asset}")
 }
 
-async fn ensure_installed(client: &reqwest::Client, paths: &AppPaths) -> Result<PathBuf> {
-    let dir = paths.data_dir.join("tools").join(format!("rojo-{VERSION}"));
-    let rojo = dir.join("rojo");
+pub fn program(paths: &AppPaths) -> PathBuf {
+    let tools = paths.data_dir.join("tools");
+    tools.join(format!("rojo-{VERSION}")).join("rojo")
+}
+
+pub async fn ensure_installed(client: &reqwest::Client, paths: &AppPaths) -> Result<PathBuf> {
+    let rojo = program(paths);
     if rojo.exists() {
         return Ok(rojo);
     }
+    let dir = rojo.parent().context("no folder for Rojo")?;
     let zip_path = paths.downloads_dir.join(format!("rojo-{VERSION}.zip"));
     let url = asset_url(&format!("rojo-{VERSION}-linux-x86_64.zip"));
     download_verified(client, &url, Some(SERVER_SHA256), &zip_path)
         .await
         .context("Failed to download Rojo")?;
 
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(dir)?;
     let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path)?)?;
     let part = dir.join("rojo.part");
     std::io::copy(&mut archive.by_name("rojo")?, &mut fs::File::create(&part)?)?;
@@ -360,18 +372,12 @@ impl Drop for Server {
 
 /// Starts syncing. Call it from the main thread: the server ends with the thread that started it.
 pub fn serve(paths: &AppPaths, source: &Source) -> Result<Server> {
-    let project =
-        find_project_file(&source.folder(paths)).context("The project file is missing")?;
+    let project = source.project_file(paths)?;
     if std::net::TcpListener::bind(("127.0.0.1", PORT)).is_err() {
         bail!("another project is already syncing on port {PORT}");
     }
-    let rojo = paths
-        .data_dir
-        .join("tools")
-        .join(format!("rojo-{VERSION}"))
-        .join("rojo");
     let log = fs::File::create(paths.logs_dir.join("rojo-latest.log"))?;
-    let mut cmd = Command::new(rojo);
+    let mut cmd = Command::new(program(paths));
     cmd.arg("serve")
         .arg(project)
         .args(["--address", "127.0.0.1", "--port", &PORT.to_string()])

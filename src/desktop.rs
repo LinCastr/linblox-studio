@@ -1,4 +1,5 @@
-use crate::paths::runs_from_package;
+use crate::paths::{runs_from_package, self_executable_path, AppPaths};
+use crate::recent;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ pub fn is_desktop_registered() -> bool {
 /// Registers the app menu icon and browser login on first use, and repairs an icon left behind by a
 /// moved AppImage or an older release. An icon that belongs to another working copy is left alone.
 pub fn ensure_desktop_integration() -> Result<()> {
-    let exe = crate::paths::self_executable_path()?;
+    let exe = self_executable_path()?;
     let current = desktop_entry_path().and_then(|p| fs::read_to_string(p).ok());
     if runs_from_package() {
         // A login that can't find its way back is the one thing worth checking on every start.
@@ -73,10 +74,53 @@ fn entry_needs_refresh(current: Option<&str>, exe: &Path) -> bool {
     program == exe || !program.exists()
 }
 
-/// Renders the `.desktop` entry: the icon starts Roblox Studio, its right-click action opens the launcher.
+/// Shows the places opened last in the icon's menu. A package's entry belongs to the system, so it
+/// stays as it is.
+pub fn refresh_recent() {
+    let (Some(entry), Ok(exe)) = (desktop_entry_path(), self_executable_path()) else {
+        return;
+    };
+    let current = fs::read_to_string(&entry).ok();
+    let is_ours = current.is_some() && entry_needs_refresh(current.as_deref(), &exe);
+    if runs_from_package() || !is_ours {
+        return;
+    }
+    if let Err(e) = fs::write(&entry, desktop_entry_contents(&exe)) {
+        tracing::warn!("Could not update the icon's menu: {e}");
+    }
+}
+
 fn desktop_entry_contents(binary_path: &Path) -> String {
+    let recent = AppPaths::resolve().map(|paths| recent::list(&paths));
+    desktop_entry_with(binary_path, &recent.unwrap_or_default())
+}
+
+/// Quotes an argument of `Exec` as the Desktop Entry Specification asks.
+fn exec_argument(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in text.chars() {
+        match c {
+            // The value itself is unescaped once before the quotes are read.
+            '\\' => quoted.push_str("\\\\\\\\"),
+            '"' | '`' | '$' => {
+                quoted.push_str("\\\\");
+                quoted.push(c);
+            }
+            '%' => quoted.push_str("%%"),
+            c if c.is_control() => {}
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// Renders the `.desktop` entry: the icon starts Roblox Studio, its right-click menu opens the
+/// launcher or one of the places opened last.
+fn desktop_entry_with(binary_path: &Path, recent: &[String]) -> String {
     let bin_escaped = binary_path.to_string_lossy();
-    format!(
+    let recent = &recent[..recent.len().min(4)];
+    let mut entry = format!(
         concat!(
             "[Desktop Entry]\n",
             "Type=Application\n",
@@ -90,13 +134,29 @@ fn desktop_entry_contents(binary_path: &Path) -> String {
             "MimeType=application/x-roblox-place;application/x-roblox-model;x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;\n",
             "StartupNotify=true\n",
             "StartupWMClass=robloxstudiobeta.exe\n",
-            "Actions=Manager;\n\n",
+            "Actions={actions}Manager;\n\n",
             "[Desktop Action Manager]\n",
             "Name=Open Linblox Studio Settings & AI Creator\n",
             "Exec=\"{bin}\" gui\n"
         ),
         bin = bin_escaped,
-    )
+        actions = (1..=recent.len())
+            .map(|n| format!("Recent{n};"))
+            .collect::<String>(),
+    );
+    for (i, item) in recent.iter().enumerate() {
+        let name: String = recent::title(item)
+            .replace('\\', " ")
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        entry.push_str(&format!(
+            "\n[Desktop Action Recent{}]\nName={name}\nExec=\"{bin_escaped}\" launch -- {}\n",
+            i + 1,
+            exec_argument(item)
+        ));
+    }
+    entry
 }
 
 /// Installs the `.desktop` entry, scalable SVG icon, MIME file associations (`.rbxl`, `.rbxm`),
@@ -234,5 +294,23 @@ mod tests {
         );
         assert!(main.contains("Actions=Manager;\n"), "{packaged}");
         assert!(action.contains("Exec=linblox-studio gui\n"), "{packaged}");
+    }
+
+    #[test]
+    fn places_opened_last_are_in_the_icon_menu() {
+        let exe = Path::new("/opt/linblox");
+        let entry = desktop_entry_with(
+            exe,
+            &[
+                "https://github.com/someone/game".to_string(),
+                "/games/100% \"my\" $obby.rbxl".to_string(),
+            ],
+        );
+        assert!(entry.contains("Actions=Recent1;Recent2;Manager;\n"));
+        assert!(entry.contains(
+            "Name=game\nExec=\"/opt/linblox\" launch -- \"https://github.com/someone/game\"\n"
+        ));
+        assert!(entry.contains(r#"launch -- "/games/100%% \\"my\\" \\$obby.rbxl""#));
+        assert!(!desktop_entry_with(exe, &[]).contains("Recent"));
     }
 }
