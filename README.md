@@ -78,6 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/script
 ## More
 
 - [Advanced guide](docs/advanced.md): how it works, terminal commands, building from source and file locations
+- [Privacy](PRIVACY.md): what the app contacts and what stays on your computer
 - [Reporting a security problem](SECURITY.md)
 - [Releases](https://github.com/LinCastr/linblox-studio/releases)
 
