@@ -198,8 +198,10 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp_root);
         fs::create_dir_all(&tmp_root).unwrap();
 
-        let mut bp = GameBlueprint::default();
-        bp.name = "WatchTest".into();
+        let mut bp = GameBlueprint {
+            name: "WatchTest".into(),
+            ..Default::default()
+        };
         let saved = write_project_to_disk(&tmp_root, &mut bp).unwrap();
 
         let rev = Arc::new(AtomicU64::new(0));

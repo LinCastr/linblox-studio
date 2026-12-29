@@ -124,7 +124,7 @@ pub fn parse_pkg_manifest(text: &str) -> Result<Vec<ManifestPackage>> {
     }
 
     let body = &lines[1..];
-    if body.len() % 4 != 0 {
+    if !body.len().is_multiple_of(4) {
         bail!(
             "Malformed rbxPkgManifest.txt: expected multiples of 4 lines, got {}",
             body.len()
@@ -132,7 +132,7 @@ pub fn parse_pkg_manifest(text: &str) -> Result<Vec<ManifestPackage>> {
     }
 
     let mut packages = Vec::with_capacity(body.len() / 4);
-    for chunk in body.chunks_exact(4) {
+    for chunk in body.as_chunks::<4>().0 {
         let name = chunk[0].to_string();
         let md5 = chunk[1].to_lowercase();
         let packed_size = chunk[2]

@@ -332,11 +332,7 @@ async fn serve_bridge(listener: TcpListener, state: BridgeState) -> Result<()> {
 }
 
 /// Attempts to notify an already-running bridge instance on `port` to switch its active watched project.
-pub async fn set_remote_active_project(
-    port: u16,
-    token: &str,
-    project_dir: &PathBuf,
-) -> Result<()> {
+pub async fn set_remote_active_project(port: u16, token: &str, project_dir: &Path) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;

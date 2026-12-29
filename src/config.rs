@@ -56,14 +56,6 @@ pub enum WineSource {
 
 impl WineSource {
     pub const ALL: [WineSource; 3] = [WineSource::System, WineSource::Kombucha, WineSource::Custom];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            WineSource::System => "System Wine (/usr/bin/wine)",
-            WineSource::Kombucha => "Patched Studio Wine (Auto-download Kombucha)",
-            WineSource::Custom => "Custom Wine Root Directory",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -83,15 +75,6 @@ impl AiProvider {
         AiProvider::Gemini,
         AiProvider::OpenAi,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AiProvider::Template => "Instant Game Architect (Built-in Procedural — Zero Latency)",
-            AiProvider::Ollama => "Local Ollama LLM (Zero-Key Local — e.g. llama3:latest)",
-            AiProvider::Gemini => "Google Gemini API (gemini-2.5-flash / pro)",
-            AiProvider::OpenAi => "OpenAI-Compatible API (OpenAI / OpenRouter / Groq)",
-        }
-    }
 
     pub fn default_model(self) -> &'static str {
         match self {
@@ -323,9 +306,11 @@ mod tests {
 
     #[test]
     fn effective_fflags_sets_renderer_and_preserves_overrides() {
-        let mut cfg = AppConfig::default();
-        cfg.renderer = Renderer::Dxvk;
-        cfg.unlock_fps = true;
+        let mut cfg = AppConfig {
+            renderer: Renderer::Dxvk,
+            unlock_fps: true,
+            ..Default::default()
+        };
         cfg.fflags
             .insert("DFIntTaskSchedulerTargetFps".into(), serde_json::json!(144));
 

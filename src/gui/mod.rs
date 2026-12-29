@@ -420,8 +420,8 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             if path.is_empty() || key.is_empty() {
                 return;
             }
-            let parsed_val: serde_json::Value = serde_json::from_str(&raw_val)
-                .unwrap_or_else(|_| serde_json::Value::String(raw_val));
+            let parsed_val: serde_json::Value =
+                serde_json::from_str(&raw_val).unwrap_or(serde_json::Value::String(raw_val));
             let mut props = serde_json::Map::new();
             props.insert(key.clone(), parsed_val);
 

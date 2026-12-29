@@ -4,7 +4,6 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-pub const APP_ID: &str = "io.github.lincastr.LinbloxStudio";
 pub const APP_SLUG: &str = "linblox-studio";
 pub const AFFILIATION_NOTICE: &str = "Unofficial community project, not affiliated with, endorsed by, or sponsored by Roblox Corporation.";
 
