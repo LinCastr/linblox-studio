@@ -7,6 +7,7 @@ use super::{
 use crate::bootstrap::build_http_client;
 use crate::check::check_file;
 use crate::history::{self, Change};
+use crate::i18n::{mark, t, tf};
 use crate::paths::AppPaths;
 use crate::rojo::{self, Source};
 use crate::{editor, recent};
@@ -39,7 +40,7 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
             let (weak, paths) = (weak.clone(), paths.clone());
             rt.spawn(async move {
                 let result = edit_scripts(&paths, &item).await;
-                report(&weak, result.map(|_| "Opening your scripts.".to_string()));
+                report(&weak, result.map(|_| t("Opening your scripts.")));
             });
         }
     });
@@ -49,7 +50,7 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
             let (weak, shared) = (weak.clone(), shared.clone());
             rt.spawn(async move {
                 let result = edit_last_error(&shared).await;
-                report(&weak, result.map(|_| "Opening the script.".to_string()));
+                report(&weak, result.map(|_| t("Opening the script.")));
             });
         }
     });
@@ -124,7 +125,7 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
                 update_ui(&weak, move |w| refresh_history(&w, &paths));
                 report(
                     &weak,
-                    result.map(|path| format!("{path} is back as it was.")),
+                    result.map(|path| tf("{} is back as it was.", &[&path])),
                 );
             });
         }
@@ -156,7 +157,7 @@ fn refresh_recent(ui: &AppWindow, paths: &AppPaths) {
 /// Studio names recovery files of online games after their number.
 fn game_label(game: &str) -> String {
     if !game.is_empty() && game.chars().all(|c| c.is_ascii_digit()) {
-        format!("Online game {game}")
+        tf("Online game {}", &[&game])
     } else {
         game.to_string()
     }
@@ -172,19 +173,19 @@ fn size_label(bytes: u64) -> String {
 
 fn action_label(action: &str) -> &'static str {
     match action {
-        "write_script" => "Wrote a script",
-        "patch_script" => "Edited a script",
-        "create_instance" => "Created an object",
-        "delete_instance" => "Deleted an object",
-        "set_properties" => "Changed properties",
-        "clone_instance" => "Copied an object",
-        "move_instance" => "Moved an object",
-        "set_lighting" => "Changed the lighting",
-        "insert_asset" => "Inserted an asset",
-        "run_luau" => "Ran code",
-        "undo" => "Undid a change",
-        "redo" => "Redid a change",
-        _ => "Other change",
+        "write_script" => mark("Wrote a script"),
+        "patch_script" => mark("Edited a script"),
+        "create_instance" => mark("Created an object"),
+        "delete_instance" => mark("Deleted an object"),
+        "set_properties" => mark("Changed properties"),
+        "clone_instance" => mark("Copied an object"),
+        "move_instance" => mark("Moved an object"),
+        "set_lighting" => mark("Changed the lighting"),
+        "insert_asset" => mark("Inserted an asset"),
+        "run_luau" => mark("Ran code"),
+        "undo" => mark("Undid a change"),
+        "redo" => mark("Redid a change"),
+        _ => mark("Other change"),
     }
 }
 
@@ -194,7 +195,7 @@ fn change_item(file: &Path, change: &Change) -> ChangeItem {
     let count = |kind| lines.iter().filter(|line| line.kind == kind).count() as i32;
     ChangeItem {
         id: file.to_string_lossy().as_ref().into(),
-        title: action_label(&change.action).into(),
+        title: t(action_label(&change.action)).into(),
         path: change.path.as_str().into(),
         when: history::format_time(UNIX_EPOCH + Duration::from_millis(change.time_ms)).into(),
         added: count('+'),
@@ -246,14 +247,14 @@ fn start_check(weak: &Weak<AppWindow>, rt: &Arc<Runtime>, place: PathBuf) {
                 Err(e) => return show_toast(&w, &format!("{e:#}"), true),
             };
             let verdict = match report.findings.len() {
-                0 => "No common problems found.".to_string(),
-                1 => "1 thing to look at.".to_string(),
-                n => format!("{n} things to look at."),
+                0 => t("No common problems found."),
+                1 => t("1 thing to look at."),
+                n => tf("{} things to look at.", &[&n]),
             };
             w.set_check_summary(
                 format!(
-                    "{verdict} {} parts, {} scripts.",
-                    report.parts, report.scripts
+                    "{verdict} {}",
+                    tf("{} parts, {} scripts.", &[&report.parts, &report.scripts])
                 )
                 .into(),
             );
@@ -270,12 +271,12 @@ fn start_check(weak: &Weak<AppWindow>, rt: &Arc<Runtime>, place: PathBuf) {
                             .collect();
                         if finding.places.len() > MAX_PLACES_SHOWN {
                             let more = finding.places.len() - MAX_PLACES_SHOWN;
-                            places.push(format!("and {more} more"));
+                            places.push(tf("and {} more", &[&more]));
                         }
                         FindingItem {
                             serious: finding.problem.is_serious(),
-                            title: finding.problem.title().into(),
-                            advice: finding.problem.advice().into(),
+                            title: t(finding.problem.title()).into(),
+                            advice: t(finding.problem.advice()).into(),
                             places: places.join("\n").into(),
                         }
                     })

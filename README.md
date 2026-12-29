@@ -49,9 +49,21 @@ Linblox Studio downloads the project to `LinbloxProjects` in your documents fold
 
 The place is built only the first time. After that the file is yours, so what you build in Studio and save stays there.
 
+To write code outside Studio, press **Edit Scripts** next to the project. VS Code, Cursor or VSCodium opens with Roblox code completion set up, through the [Luau extension](https://github.com/JohnnyMorganz/luau-lsp) it offers to install. **Edit Last Error**, in **Live Workspace**, opens the file and line of the last error Studio reported.
+
+### Go back in time and check your game
+
+**History & Checks**, in the settings, has three tools:
+
+- **Copies of Your Games:** a copy each time Studio saves a file or its own recovery file, every few minutes while you edit. **Open Copy** creates a new file, so your current game stays as it is. The newest 30 copies of each game are kept, up to 1 GB.
+- **What the AI Changed:** before and after of every script an assistant edited, with **Undo**.
+- **Check Before Publishing:** finds scripts with errors, parts that will fall, code loaded from outside your game and screens that don't fit on phones. From a terminal: `linblox-studio check game.rbxl`.
+
+All of it stays on your computer.
+
 ### Connect an AI assistant (optional)
 
-Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. They can change your game, so save a copy first. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.
+Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. You can review and undo what they change to scripts in **History & Checks**. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.
 
 ## If something goes wrong
 

@@ -8,6 +8,7 @@ use crate::desktop::{
 };
 use crate::diagnostics;
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
+use crate::i18n::{self, t, tf};
 use crate::logs::{read_log_tail, redact};
 use crate::mcp::send_hyprland_shortcut;
 use crate::paths::{runs_from_package, self_executable_path, AppPaths};
@@ -131,6 +132,9 @@ fn populate_initial_ui(ui: &AppWindow, shared: &Arc<SharedGuiState>) {
     let cfg = shared.config.lock().unwrap().clone();
     ui.set_app_version(updater::CURRENT_VERSION.into());
     ui.set_auto_check_updates(cfg.auto_check_updates);
+    let language = i18n::LANGUAGES.iter().position(|l| *l == cfg.language);
+    ui.set_language_index(language.unwrap_or(0) as i32);
+    let _ = slint::select_bundled_translation(i18n::window_language(&cfg.language));
 
     // Installed build status
     refresh_install_status(ui, &shared.paths);
@@ -1083,6 +1087,11 @@ fn wire_settings_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Share
             cfg.wine_wayland = w.get_wine_wayland();
             cfg.studio_dark_theme = w.get_studio_dark_theme();
             cfg.auto_check_updates = w.get_auto_check_updates();
+            cfg.language = i18n::LANGUAGES
+                .get(w.get_language_index().max(0) as usize)
+                .unwrap_or(&"auto")
+                .to_string();
+            let _ = slint::select_bundled_translation(i18n::window_language(&cfg.language));
 
             if let Err(e) = cfg.save(&shared.paths) {
                 show_toast(&w, &format!("Failed to save config: {e:#}"), true);
@@ -1481,11 +1490,8 @@ fn open_like_the_icon(ui_weak: &Weak<AppWindow>, item: &str) {
             .map_err(Into::into)
     });
     let (message, failed) = match started {
-        Ok(_) => (
-            "Opening. Studio will appear in a moment.".to_string(),
-            false,
-        ),
-        Err(e) => (format!("Could not open it: {e:#}"), true),
+        Ok(_) => (t("Opening. Studio will appear in a moment."), false),
+        Err(e) => (tf("Could not open it: {}", &[&format!("{e:#}")]), true),
     };
     update_ui(ui_weak, move |w| {
         append_log(&w, &message);
@@ -1710,7 +1716,7 @@ fn finish_task_error(ui_weak: &Weak<AppWindow>, title: &str, err: &str) {
 }
 
 fn show_toast(ui: &AppWindow, msg: &str, is_error: bool) {
-    ui.set_toast_message(msg.into());
+    ui.set_toast_message(t(msg).into());
     ui.set_toast_is_error(is_error);
     ui.set_toast_visible(true);
 }

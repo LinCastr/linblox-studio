@@ -1,0 +1,937 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pt_BR\n"
+
+#: src/bootstrap.rs
+msgid "Launching Studio"
+msgstr ""
+
+#: src/bootstrap.rs
+msgid "Ready"
+msgstr ""
+
+#: src/cdn.rs
+msgid "Downloading Packages"
+msgstr ""
+
+#: src/check.rs
+msgid "A lot of parts"
+msgstr ""
+
+#: src/check.rs
+msgid "It lets text run as code on your server. Turn it off in ServerScriptService unless you need it."
+msgstr ""
+
+#: src/check.rs
+msgid "LoadStringEnabled is on"
+msgstr ""
+
+#: src/check.rs
+msgid "No spawn point"
+msgstr ""
+
+#: src/check.rs
+msgid "Parts that will fall"
+msgstr ""
+
+#: src/check.rs
+msgid "Phones may run slowly. Try the game on a phone, and join small parts into meshes."
+msgstr ""
+
+#: src/check.rs
+msgid "Players start at the center of the map. Add a SpawnLocation, unless a script moves them."
+msgstr ""
+
+#: src/check.rs
+msgid "Screens that may not fit on phones"
+msgstr ""
+
+#: src/check.rs
+msgid "Scripts that load code from outside your game"
+msgstr ""
+
+#: src/check.rs
+msgid "Scripts with errors"
+msgstr ""
+
+#: src/check.rs
+msgid "Someone else can change that code at any time. Free models use this to hide backdoors. Keep it only if you trust the author."
+msgstr ""
+
+#: src/check.rs
+msgid "Their size is fixed and larger than a small phone. Use Scale instead of Offset, or add a UIScale."
+msgstr ""
+
+#: src/check.rs
+msgid "They are not anchored or attached to anything. Anchor them if they should stay in place."
+msgstr ""
+
+#: src/check.rs
+msgid "They won't run. Open each one and fix the marked line."
+msgstr ""
+
+#: src/dxvk.rs
+msgid "Installing DXVK"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "1 thing to look at."
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Changed properties"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Changed the lighting"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Copied an object"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Created an object"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Deleted an object"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Edited a script"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Inserted an asset"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Moved an object"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "No common problems found."
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Online game {}"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Opening the script."
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Opening your scripts."
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Other change"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Ran code"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Redid a change"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Undid a change"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "Wrote a script"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "and {} more"
+msgstr ""
+
+#: src/gui/history.rs
+msgid "{} is back as it was."
+msgstr ""
+
+#: src/gui/history.rs
+msgid "{} parts, {} scripts."
+msgstr "{} peças, {} scripts."
+
+#: src/gui/history.rs
+msgid "{} things to look at."
+msgstr ""
+
+#: src/gui/launch.rs
+msgid "Could not connect. Check your internet connection and try again.\n\nDetails: {}"
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Clipboard tool not found (install wl-clipboard or xclip)."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Clipboard tool not found — printed JSON in Logs tab."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Could not open it: {}"
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Download the new package from the page that opened."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Enter a short description of the game you want to generate."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "FFlags saved!"
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Loaded studio-latest.log."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Logs copied to clipboard!"
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "MCP config JSON copied to clipboard!"
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Opening. Studio will appear in a moment."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Roblox Studio window not found on Hyprland."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "Studio wineserver terminated."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "This is not a GitHub repository or a folder with a Rojo project."
+msgstr ""
+
+#: src/gui/mod.rs
+msgid "WebView2 installed successfully!"
+msgstr ""
+
+#: src/main.rs
+msgid "In Studio, press Connect in the Rojo message. Then every script you save in {} goes to Studio."
+msgstr ""
+
+#: src/main.rs
+msgid "Open the settings and check FFlags & Logs."
+msgstr ""
+
+#: src/main.rs
+msgid "Opening it again. The crash log was saved."
+msgstr ""
+
+#: src/main.rs
+msgid "Roblox Studio closed unexpectedly"
+msgstr ""
+
+#: src/main.rs
+msgid "Roblox Studio crashed while opening"
+msgstr ""
+
+#: src/main.rs
+msgid "The browser login could not reach Roblox Studio"
+msgstr ""
+
+#: src/main.rs
+msgid "Your project is open"
+msgstr "Seu projeto está aberto"
+
+#: src/main.rs
+msgid "Your project is open, but its scripts are not syncing"
+msgstr ""
+
+#: src/notify.rs
+msgid "Linblox Studio {} is available"
+msgstr ""
+
+#: src/notify.rs
+msgid "Open the settings and press Update Now."
+msgstr ""
+
+#: src/rojo.rs
+msgid "Opening project"
+msgstr ""
+
+#: src/wine.rs
+msgid "Downloading Patched Wine"
+msgstr ""
+
+#: src/wine.rs
+msgid "Extracting Patched Wine"
+msgstr ""
+
+#: src/wine.rs
+msgid "Fetching Patched Wine"
+msgstr ""
+
+#: src/wine.rs
+msgid "Initializing Wine Prefix"
+msgstr ""
+
+#: ui/app.slint
+msgid "+ Full Showcase"
+msgstr ""
+
+#: ui/app.slint
+msgid "+ Hotbar Inventory"
+msgstr ""
+
+#: ui/app.slint
+msgid "+ Sci-Fi Door"
+msgstr ""
+
+#: ui/app.slint
+msgid "+ Vehicle Buggy"
+msgstr ""
+
+#: ui/app.slint
+msgid "+Folder"
+msgstr ""
+
+#: ui/app.slint
+msgid "+Part"
+msgstr ""
+
+#: ui/app.slint
+msgid "+Script"
+msgstr ""
+
+#: ui/app.slint
+msgid "/opt/wine-custom"
+msgstr ""
+
+#: ui/app.slint
+msgid "3D Procedural Prefabs & Local Projects"
+msgstr ""
+
+#: ui/app.slint
+msgid "AI Bridge Offline"
+msgstr ""
+
+#: ui/app.slint
+msgid "AI Bridge Online"
+msgstr ""
+
+#: ui/app.slint
+msgid "AI Engine Configuration"
+msgstr ""
+
+#: ui/app.slint
+msgid "AI Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "API Key (Gemini / OpenAI)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Active GPU and renderer"
+msgstr ""
+
+#: ui/app.slint
+msgid "Activity & Studio Logs"
+msgstr ""
+
+#: ui/app.slint
+msgid "Also in the menu of the app icon."
+msgstr ""
+
+#: ui/app.slint
+msgid "Application Updates"
+msgstr ""
+
+#: ui/app.slint
+msgid "Applies smooth fonts, dark Wine palette, and Hyprland popup fixes"
+msgstr ""
+
+#: ui/app.slint
+msgid "Apply"
+msgstr ""
+
+#: ui/app.slint
+msgid "Auto-Configure AI Agents"
+msgstr ""
+
+#: ui/app.slint
+msgid "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio."
+msgstr ""
+
+#: ui/app.slint
+msgid "Automatically check GitHub Releases for newer Linblox Studio versions."
+msgstr ""
+
+#: ui/app.slint
+msgid "Base URL (Ollama / Custom OpenAI)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Bypass XWayland on Hyprland/Wayland (requires Wine 9+/11+)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Check App Updates"
+msgstr ""
+
+#: ui/app.slint
+msgid "Check for Updates"
+msgstr ""
+
+#: ui/app.slint
+msgid "Check for updates on startup"
+msgstr ""
+
+#: ui/app.slint
+msgid "Choose Folder"
+msgstr ""
+
+#: ui/app.slint
+msgid "Choose a local LLM (Ollama), cloud API (Gemini / OpenAI-compatible), or the instant built-in procedural architect."
+msgstr ""
+
+#: ui/app.slint
+msgid "Clear Logs"
+msgstr ""
+
+#: ui/app.slint
+msgid "Clear Output"
+msgstr ""
+
+#: ui/app.slint
+msgid "Configure rendering backend, Vulkan DXVK version, and hybrid GPU offload."
+msgstr ""
+
+#: ui/app.slint
+msgid "Connect Claude Code, Cursor, Antigravity, or Windsurf directly to Roblox Studio for live script editing, 3D building, screenshots, and playtest logs."
+msgstr ""
+
+#: ui/app.slint
+msgid "Copy Logs"
+msgstr ""
+
+#: ui/app.slint
+msgid "Copy MCP Config JSON"
+msgstr ""
+
+#: ui/app.slint
+msgid "Current: v{}  •  Status: {}"
+msgstr ""
+
+#: ui/app.slint
+msgid "Custom Roblox Studio FFlags (JSON)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Custom Wine Root (when Custom is selected)"
+msgstr ""
+
+#: ui/app.slint
+msgid "DPI Scale (optional, e.g. 96, 120, 144)"
+msgstr ""
+
+#: ui/app.slint
+msgid "DXVK Version"
+msgstr ""
+
+#: ui/app.slint
+msgid "Dark Theme & ClearType Fonts"
+msgstr ""
+
+#: ui/app.slint
+msgid "Default"
+msgstr ""
+
+#: ui/app.slint
+msgid "Delete"
+msgstr ""
+
+#: ui/app.slint
+msgid "Describe the Roblox game you want to build..."
+msgstr ""
+
+#: ui/app.slint
+msgid "Desktop/OAuth: {}"
+msgstr ""
+
+#: ui/app.slint
+msgid "Dismiss"
+msgstr ""
+
+#: ui/app.slint
+msgid "Edit Last Error"
+msgstr ""
+
+#: ui/app.slint
+msgid "Edit Scripts"
+msgstr "Editar scripts"
+
+#: ui/app.slint
+msgid "Enables WINEDEBUG output in studio-latest.log"
+msgstr ""
+
+#: ui/app.slint
+msgid "Explorer"
+msgstr ""
+
+#: ui/app.slint
+msgid "FFlags & Logs"
+msgstr ""
+
+#: ui/app.slint
+msgid "Filter instances..."
+msgstr ""
+
+#: ui/app.slint
+msgid "GPU Selection"
+msgstr ""
+
+#: ui/app.slint
+msgid "Generate & Open in Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Generate Project Only"
+msgstr ""
+
+#: ui/app.slint
+msgid "Generates a complete .rbxlx place and editable Linux Luau workspace (src/server, src/client, src/shared)."
+msgstr ""
+
+#: ui/app.slint
+msgid "Graphics Renderer"
+msgstr ""
+
+#: ui/app.slint
+msgid "Graphics, DXVK & GPU Offload"
+msgstr ""
+
+#: ui/app.slint
+msgid "History & Checks"
+msgstr "Histórico e revisão"
+
+#: ui/app.slint
+msgid "Install / Update Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Install Update ({})"
+msgstr ""
+
+#: ui/app.slint
+msgid "Install WebView2"
+msgstr ""
+
+#: ui/app.slint
+msgid "Installed Studio build"
+msgstr ""
+
+#: ui/app.slint
+msgid "Kill Wineserver"
+msgstr ""
+
+#: ui/app.slint
+msgid "Language"
+msgstr ""
+
+#: ui/app.slint
+msgid "Launch Roblox Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Leave blank for Template or local Ollama"
+msgstr ""
+
+#: ui/app.slint
+msgid "Linblox Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Linblox Studio is ready."
+msgstr ""
+
+#: ui/app.slint
+msgid "Live Roblox CDN"
+msgstr ""
+
+#: ui/app.slint
+msgid "Live Studio Output & Luau Command Bar"
+msgstr ""
+
+#: ui/app.slint
+msgid "Live Workspace"
+msgstr ""
+
+#: ui/app.slint
+msgid "Live launcher events and Wine/Studio output from studio-latest.log."
+msgstr ""
+
+#: ui/app.slint
+msgid "Load studio-latest.log"
+msgstr ""
+
+#: ui/app.slint
+msgid "MCP Agent Integration (28 Live Studio Tools)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Model"
+msgstr ""
+
+#: ui/app.slint
+msgid "Native Wine Wayland Driver"
+msgstr ""
+
+#: ui/app.slint
+msgid "Neon Cyber Obby"
+msgstr ""
+
+#: ui/app.slint
+msgid "No projects found in ~/Documents/LinbloxProjects yet. Generate one above!"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open"
+msgstr "Abrir"
+
+#: ui/app.slint
+msgid "Open .rbxl / .rbxlx"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open Data Folder"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open Project"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open Projects Folder"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open a Project from GitHub"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open a place in Roblox Studio and click Refresh to load the live DataModel tree."
+msgstr ""
+
+#: ui/app.slint
+msgid "Open regedit"
+msgstr ""
+
+#: ui/app.slint
+msgid "Open winecfg"
+msgstr ""
+
+#: ui/app.slint
+msgid "Overrides written to ClientAppSettings.json (highest priority over renderer defaults)."
+msgstr ""
+
+#: ui/app.slint
+msgid "Paste the link of a repository that uses Rojo. Scripts you save on your computer go straight to Studio."
+msgstr ""
+
+#: ui/app.slint
+msgid "Play"
+msgstr ""
+
+#: ui/app.slint
+msgid "Prompt to Playable Roblox Project"
+msgstr ""
+
+#: ui/app.slint
+msgid "Property (e.g. Color)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Provider"
+msgstr ""
+
+#: ui/app.slint
+msgid "Quick Actions"
+msgstr ""
+
+#: ui/app.slint
+msgid "Rebuild .rbxlx"
+msgstr ""
+
+#: ui/app.slint
+msgid "Recent"
+msgstr ""
+
+#: ui/app.slint
+msgid "Redo"
+msgstr ""
+
+#: ui/app.slint
+msgid "Refresh"
+msgstr ""
+
+#: ui/app.slint
+msgid "Refresh CDN metadata, check for Linblox Studio updates, or register browser OAuth callbacks."
+msgstr ""
+
+#: ui/app.slint
+msgid "Refresh Live CDN"
+msgstr ""
+
+#: ui/app.slint
+msgid "Register Desktop & OAuth"
+msgstr ""
+
+#: ui/app.slint
+msgid "Reset Auth & Publish Cache"
+msgstr ""
+
+#: ui/app.slint
+msgid "Roblox Studio for Linux"
+msgstr ""
+
+#: ui/app.slint
+msgid "Run Luau"
+msgstr ""
+
+#: ui/app.slint
+msgid "Run Luau in Studio (e.g. print(#workspace:GetChildren()))"
+msgstr ""
+
+#: ui/app.slint
+msgid "Runs Studio inside a fixed-resolution virtual window"
+msgstr ""
+
+#: ui/app.slint
+msgid "Same as the system"
+msgstr ""
+
+#: ui/app.slint
+msgid "Save Diagnostics File"
+msgstr ""
+
+#: ui/app.slint
+msgid "Save FFlags"
+msgstr ""
+
+#: ui/app.slint
+msgid "Save Script"
+msgstr ""
+
+#: ui/app.slint
+msgid "Sci-Fi Tycoon"
+msgstr ""
+
+#: ui/app.slint
+msgid "Select an instance in Explorer"
+msgstr ""
+
+#: ui/app.slint
+msgid "Sets DFIntTaskSchedulerTargetFps = 240"
+msgstr ""
+
+#: ui/app.slint
+msgid "Settings & Wine"
+msgstr ""
+
+#: ui/app.slint
+msgid "Some messages change the next time you open the app."
+msgstr ""
+
+#: ui/app.slint
+msgid "Spawn ready-to-play 3D prefabs or open/rebuild existing projects in ~/Documents/LinbloxProjects."
+msgstr ""
+
+#: ui/app.slint
+msgid "Speed Simulator"
+msgstr ""
+
+#: ui/app.slint
+msgid "Stop"
+msgstr ""
+
+#: ui/app.slint
+msgid "Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Studio Live"
+msgstr ""
+
+#: ui/app.slint
+msgid "Survival Arena"
+msgstr ""
+
+#: ui/app.slint
+msgid "Undo"
+msgstr "Desfazer"
+
+#: ui/app.slint
+msgid "Unlock 240 FPS"
+msgstr ""
+
+#: ui/app.slint
+msgid "Update Now"
+msgstr ""
+
+#: ui/app.slint
+msgid "Update {} ready"
+msgstr "Atualização {} pronta"
+
+#: ui/app.slint
+msgid "Value (e.g. [0,170,255] or true or Neon)"
+msgstr ""
+
+#: ui/app.slint
+msgid "Verbose Wine Debug Logs"
+msgstr ""
+
+#: ui/app.slint
+msgid "Virtual Desktop Resolution"
+msgstr ""
+
+#: ui/app.slint
+msgid "Waiting for Studio"
+msgstr ""
+
+#: ui/app.slint
+msgid "Wine Prefix & Desktop Utilities"
+msgstr ""
+
+#: ui/app.slint
+msgid "Wine Runtime"
+msgstr ""
+
+#: ui/app.slint
+msgid "Wine Source"
+msgstr ""
+
+#: ui/app.slint
+msgid "Wine Virtual Desktop"
+msgstr ""
+
+#: ui/app.slint
+msgid "Wine and desktop OAuth"
+msgstr ""
+
+#: ui/app.slint
+msgid "Working..."
+msgstr ""
+
+#: ui/app.slint
+msgid "http://127.0.0.1:11434"
+msgstr ""
+
+#: ui/app.slint
+msgid "https://github.com/user/game"
+msgstr ""
+
+#: ui/app.slint
+msgid "llama3:latest / gemini-2.5-flash"
+msgstr ""
+
+#: ui/app.slint
+msgid "v{} • Linux"
+msgstr ""
+
+#: ui/history.slint
+msgid "Check"
+msgstr ""
+
+#: ui/history.slint
+msgid "Check Before Publishing"
+msgstr ""
+
+#: ui/history.slint
+msgid "Check Latest Copy"
+msgstr ""
+
+#: ui/history.slint
+msgid "Checking..."
+msgstr ""
+
+#: ui/history.slint
+msgid "Choose File"
+msgstr ""
+
+#: ui/history.slint
+msgid "Copies of Your Games"
+msgstr ""
+
+#: ui/history.slint
+msgid "Every change an assistant made through Linblox Studio. Select one to compare before and after."
+msgstr ""
+
+#: ui/history.slint
+msgid "Finds scripts with errors, loose parts, hidden code and screens that don't fit on phones. Nothing is changed or sent."
+msgstr ""
+
+#: ui/history.slint
+msgid "No changes yet. Connect an assistant in AI Studio to start."
+msgstr ""
+
+#: ui/history.slint
+msgid "No copies yet. The first one appears about 5 minutes after you start editing a game."
+msgstr ""
+
+#: ui/history.slint
+msgid "Open Copy"
+msgstr ""
+
+#: ui/history.slint
+msgid "Saved while Studio is open. Opening a copy creates a new file, so your current game stays as it is."
+msgstr ""
+
+#: ui/history.slint
+msgid "Undone"
+msgstr ""
+
+#: ui/history.slint
+msgid "What the AI Changed"
+msgstr ""
+
+#: ui/launch.slint
+msgid "Cancel"
+msgstr ""
+
+#: ui/launch.slint
+msgid "Checking for updates..."
+msgstr ""
+
+#: ui/launch.slint
+msgid "Close"
+msgstr ""
+
+#: ui/launch.slint
+msgid "It opens by itself when ready."
+msgstr "Ele abre sozinho quando estiver pronto."
+
+#: ui/launch.slint
+msgid "Open Settings"
+msgstr "Abrir configurações"
+
+#: ui/launch.slint
+msgid "Preparing Roblox Studio"
+msgstr "Preparando o Roblox Studio"
+
+#: ui/launch.slint
+msgid "Roblox Studio could not open"
+msgstr "O Roblox Studio não abriu"
+
+#: ui/launch.slint
+msgid "The first time can take several minutes."
+msgstr "Na primeira vez pode levar alguns minutos."

@@ -50,7 +50,7 @@ export component AppWindow inherits Window {
     // Global busy & progress
     in-out property <bool> busy: false;
     in-out property <string> progress-stage: "Ready";
-    in-out property <string> progress-detail: "Linblox Studio is ready.";
+    in-out property <string> progress-detail: @tr("Linblox Studio is ready.");
     in-out property <float> progress-value: 0.0;
 
     // Toast notification
@@ -64,6 +64,7 @@ export component AppWindow inherits Window {
     in-out property <string> update-latest-tag: "";
     in-out property <string> update-status: "Not checked yet";
     in-out property <bool> auto-check-updates: true;
+    in-out property <int> language-index: 0;
 
     // Bridge status
     in-out property <bool> bridge-online: true;
@@ -242,13 +243,13 @@ export component AppWindow inherits Window {
                         alignment: center;
                         spacing: 1px;
                         Text {
-                            text: "Linblox Studio";
+                            text: @tr("Linblox Studio");
                             font-size: 15px;
                             font-weight: 700;
                             color: Theme.text-primary;
                         }
                         Text {
-                            text: "v" + root.app-version + " • Linux";
+                            text: @tr("v{} • Linux", root.app-version);
                             font-size: 11px;
                             color: Theme.text-muted;
                         }
@@ -273,7 +274,7 @@ export component AppWindow inherits Window {
 
                         NavItem {
                             icon: @image-url("icons/play.svg");
-                            label: "Studio";
+                            label: @tr("Studio");
                             active: root.active-tab == 0;
                             clicked => {
                                 root.active-tab = 0;
@@ -281,7 +282,7 @@ export component AppWindow inherits Window {
                         }
                         NavItem {
                             icon: @image-url("icons/workspace.svg");
-                            label: "Live Workspace";
+                            label: @tr("Live Workspace");
                             active: root.active-tab == 4;
                             clicked => {
                                 root.active-tab = 4;
@@ -291,7 +292,7 @@ export component AppWindow inherits Window {
                         }
                         NavItem {
                             icon: @image-url("icons/sparkle.svg");
-                            label: "AI Studio";
+                            label: @tr("AI Studio");
                             active: root.active-tab == 1;
                             clicked => {
                                 root.active-tab = 1;
@@ -299,7 +300,7 @@ export component AppWindow inherits Window {
                         }
                         NavItem {
                             icon: @image-url("icons/history.svg");
-                            label: "History & Checks";
+                            label: @tr("History & Checks");
                             active: root.active-tab == 5;
                             clicked => {
                                 root.active-tab = 5;
@@ -308,7 +309,7 @@ export component AppWindow inherits Window {
                         }
                         NavItem {
                             icon: @image-url("icons/settings.svg");
-                            label: "Settings & Wine";
+                            label: @tr("Settings & Wine");
                             active: root.active-tab == 2;
                             clicked => {
                                 root.active-tab = 2;
@@ -316,7 +317,7 @@ export component AppWindow inherits Window {
                         }
                         NavItem {
                             icon: @image-url("icons/logs.svg");
-                            label: "FFlags & Logs";
+                            label: @tr("FFlags & Logs");
                             active: root.active-tab == 3;
                             clicked => {
                                 root.active-tab = 3;
@@ -337,13 +338,13 @@ export component AppWindow inherits Window {
                         padding: 10px;
                         spacing: 6px;
                         Text {
-                            text: "Update " + root.update-latest-tag + " ready";
+                            text: @tr("Update {} ready", root.update-latest-tag);
                             font-size: 12px;
                             font-weight: 600;
                             color: Theme.accent-text;
                         }
                         PrimaryButton {
-                            label: "Update Now";
+                            label: @tr("Update Now");
                             height: 30px;
                             enabled: !root.busy;
                             clicked => { root.install-update(); }
@@ -372,7 +373,7 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             spacing: 1px;
                             Text {
-                                text: root.bridge-online ? "AI Bridge Online" : "AI Bridge Offline";
+                                text: root.bridge-online ? @tr("AI Bridge Online") : @tr("AI Bridge Offline");
                                 font-size: 11.5px;
                                 font-weight: 600;
                                 color: Theme.text-primary;
@@ -420,13 +421,13 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
                                 Text {
-                                    text: "Roblox Studio for Linux";
+                                    text: @tr("Roblox Studio for Linux");
                                     font-size: 22px;
                                     font-weight: 700;
                                     color: Theme.text-primary;
                                 }
                                 Text {
-                                    text: "Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio.";
+                                    text: @tr("Automated Wine/DXVK bootstrapper, hybrid GPU offload, browser OAuth login, and AI Game Studio.");
                                     font-size: 13px;
                                     color: Theme.text-secondary;
                                     wrap: word-wrap;
@@ -439,18 +440,18 @@ export component AppWindow inherits Window {
                             alignment: start;
 
                             PrimaryButton {
-                                label: root.busy ? "Working..." : "Launch Roblox Studio";
+                                label: root.busy ? @tr("Working...") : @tr("Launch Roblox Studio");
                                 min-width: 200px;
                                 enabled: !root.busy;
                                 clicked => { root.launch-studio(); }
                             }
                             SecondaryButton {
-                                label: "Install / Update Studio";
+                                label: @tr("Install / Update Studio");
                                 enabled: !root.busy;
                                 clicked => { root.install-studio(); }
                             }
                             SecondaryButton {
-                                label: "Open .rbxl / .rbxlx";
+                                label: @tr("Open .rbxl / .rbxlx");
                                 enabled: !root.busy;
                                 clicked => { root.open-place-file(); }
                             }
@@ -458,31 +459,31 @@ export component AppWindow inherits Window {
                     }
 
                     SectionCard {
-                        title: "Open a Project from GitHub";
-                        subtitle: "Paste the link of a repository that uses Rojo. Scripts you save on your computer go straight to Studio.";
+                        title: @tr("Open a Project from GitHub");
+                        subtitle: @tr("Paste the link of a repository that uses Rojo. Scripts you save on your computer go straight to Studio.");
 
                         HorizontalLayout {
                             spacing: 10px;
                             project-link := LineEdit {
                                 horizontal-stretch: 1;
-                                placeholder-text: "https://github.com/user/game";
+                                placeholder-text: @tr("https://github.com/user/game");
                                 accepted(text) => { root.open-rojo-project(text); }
                             }
                             PrimaryButton {
-                                label: "Open Project";
+                                label: @tr("Open Project");
                                 enabled: project-link.text != "";
                                 clicked => { root.open-rojo-project(project-link.text); }
                             }
                             SecondaryButton {
-                                label: "Choose Folder";
+                                label: @tr("Choose Folder");
                                 clicked => { root.choose-rojo-folder(); }
                             }
                         }
                     }
 
                     if root.recent-items.length > 0 : SectionCard {
-                        title: "Recent";
-                        subtitle: "Also in the menu of the app icon.";
+                        title: @tr("Recent");
+                        subtitle: @tr("Also in the menu of the app icon.");
 
                         for recent in root.recent-items : Rectangle {
                             background: Theme.surface-alt;
@@ -509,12 +510,12 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if recent.is-project : SecondaryButton {
-                                    label: "Edit Scripts";
+                                    label: @tr("Edit Scripts");
                                     height: 30px;
                                     clicked => { root.edit-scripts(recent.item); }
                                 }
                                 SecondaryButton {
-                                    label: "Open";
+                                    label: @tr("Open");
                                     height: 30px;
                                     min-width: 74px;
                                     clicked => { root.open-recent(recent.item); }
@@ -528,14 +529,14 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "Installed Studio build";
+                            label: @tr("Installed Studio build");
                             value: root.installed-version;
                             subvalue: root.installed-guid;
                             dot-color: root.studio-installed ? Theme.success : Theme.warning;
                         }
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "Live Roblox CDN";
+                            label: @tr("Live Roblox CDN");
                             value: root.live-cdn-version;
                             subvalue: root.live-cdn-guid;
                             dot-color: Theme.accent;
@@ -546,41 +547,41 @@ export component AppWindow inherits Window {
                         spacing: 14px;
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "Active GPU and renderer";
+                            label: @tr("Active GPU and renderer");
                             value: root.gpu-summary;
                             subvalue: root.gpu-sub;
                             dot-color: Theme.accent;
                         }
                         StatTile {
                             horizontal-stretch: 1;
-                            label: "Wine and desktop OAuth";
+                            label: @tr("Wine and desktop OAuth");
                             value: root.wine-summary;
-                            subvalue: "Desktop/OAuth: " + root.desktop-status;
+                            subvalue: @tr("Desktop/OAuth: {}", root.desktop-status);
                             dot-color: root.desktop-registered ? Theme.success : Theme.warning;
                         }
                     }
 
                     // Quick actions bar
                     SectionCard {
-                        title: "Quick Actions";
-                        subtitle: "Refresh CDN metadata, check for Linblox Studio updates, or register browser OAuth callbacks.";
+                        title: @tr("Quick Actions");
+                        subtitle: @tr("Refresh CDN metadata, check for Linblox Studio updates, or register browser OAuth callbacks.");
 
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
 
                             SecondaryButton {
-                                label: "Refresh Live CDN";
+                                label: @tr("Refresh Live CDN");
                                 enabled: !root.busy;
                                 clicked => { root.refresh-cdn(); }
                             }
                             SecondaryButton {
-                                label: "Check App Updates";
+                                label: @tr("Check App Updates");
                                 enabled: !root.busy;
                                 clicked => { root.check-updates(); }
                             }
                             if !root.desktop-registered : SecondaryButton {
-                                label: "Register Desktop & OAuth";
+                                label: @tr("Register Desktop & OAuth");
                                 enabled: !root.busy;
                                 clicked => { root.register-desktop(); }
                             }
@@ -595,15 +596,15 @@ export component AppWindow inherits Window {
                     spacing: 18px;
 
                     SectionCard {
-                        title: "AI Engine Configuration";
-                        subtitle: "Choose a local LLM (Ollama), cloud API (Gemini / OpenAI-compatible), or the instant built-in procedural architect.";
+                        title: @tr("AI Engine Configuration");
+                        subtitle: @tr("Choose a local LLM (Ollama), cloud API (Gemini / OpenAI-compatible), or the instant built-in procedural architect.");
 
                         HorizontalLayout {
                             spacing: 12px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Provider"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Provider"); font-size: 12px; color: Theme.text-secondary; }
                                 ComboBox {
                                     model: root.ai-providers;
                                     current-index <=> root.ai-provider-index;
@@ -613,10 +614,10 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Model"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Model"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.ai-model;
-                                    placeholder-text: "llama3:latest / gemini-2.5-flash";
+                                    placeholder-text: @tr("llama3:latest / gemini-2.5-flash");
                                     edited => { root.ai-settings-changed(); }
                                 }
                             }
@@ -627,21 +628,21 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "API Key (Gemini / OpenAI)"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("API Key (Gemini / OpenAI)"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.ai-api-key;
                                     input-type: password;
-                                    placeholder-text: "Leave blank for Template or local Ollama";
+                                    placeholder-text: @tr("Leave blank for Template or local Ollama");
                                     edited => { root.ai-settings-changed(); }
                                 }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Base URL (Ollama / Custom OpenAI)"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Base URL (Ollama / Custom OpenAI)"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.ai-base-url;
-                                    placeholder-text: "http://127.0.0.1:11434";
+                                    placeholder-text: @tr("http://127.0.0.1:11434");
                                     edited => { root.ai-settings-changed(); }
                                 }
                             }
@@ -649,26 +650,26 @@ export component AppWindow inherits Window {
                     }
 
                     SectionCard {
-                        title: "Prompt to Playable Roblox Project";
-                        subtitle: "Generates a complete .rbxlx place and editable Linux Luau workspace (src/server, src/client, src/shared).";
+                        title: @tr("Prompt to Playable Roblox Project");
+                        subtitle: @tr("Generates a complete .rbxlx place and editable Linux Luau workspace (src/server, src/client, src/shared).");
 
                         HorizontalLayout {
                             spacing: 8px;
                             alignment: start;
                             ChipButton {
-                                label: "Neon Cyber Obby";
+                                label: @tr("Neon Cyber Obby");
                                 clicked => { root.ai-prompt = "Neon cyber obby with spinning lasers, glowing checkpoints, and a coin leaderboard"; }
                             }
                             ChipButton {
-                                label: "Sci-Fi Tycoon";
+                                label: @tr("Sci-Fi Tycoon");
                                 clicked => { root.ai-prompt = "Sci-fi factory tycoon with droppers, conveyor belts, cash collector pads, and base upgrades"; }
                             }
                             ChipButton {
-                                label: "Survival Arena";
+                                label: @tr("Survival Arena");
                                 clicked => { root.ai-prompt = "Lava survival arena with falling platforms, round timer, and winner leaderboard"; }
                             }
                             ChipButton {
-                                label: "Speed Simulator";
+                                label: @tr("Speed Simulator");
                                 clicked => { root.ai-prompt = "Speed simulator with speed orbs, rebirth pads, jump boosts, and glowing racetrack"; }
                             }
                         }
@@ -676,7 +677,7 @@ export component AppWindow inherits Window {
                         TextEdit {
                             height: 110px;
                             text <=> root.ai-prompt;
-                            placeholder-text: "Describe the Roblox game you want to build...";
+                            placeholder-text: @tr("Describe the Roblox game you want to build...");
                         }
 
                         HorizontalLayout {
@@ -684,55 +685,55 @@ export component AppWindow inherits Window {
                             alignment: start;
 
                             PrimaryButton {
-                                label: "Generate & Open in Studio";
+                                label: @tr("Generate & Open in Studio");
                                 min-width: 210px;
                                 enabled: !root.busy;
                                 clicked => { root.generate-game(true); }
                             }
                             SecondaryButton {
-                                label: "Generate Project Only";
+                                label: @tr("Generate Project Only");
                                 enabled: !root.busy;
                                 clicked => { root.generate-game(false); }
                             }
                             SecondaryButton {
-                                label: "Open Projects Folder";
+                                label: @tr("Open Projects Folder");
                                 clicked => { root.open-projects-folder(); }
                             }
                         }
                     }
 
                     SectionCard {
-                        title: "MCP Agent Integration (28 Live Studio Tools)";
-                        subtitle: "Connect Claude Code, Cursor, Antigravity, or Windsurf directly to Roblox Studio for live script editing, 3D building, screenshots, and playtest logs.";
+                        title: @tr("MCP Agent Integration (28 Live Studio Tools)");
+                        subtitle: @tr("Connect Claude Code, Cursor, Antigravity, or Windsurf directly to Roblox Studio for live script editing, 3D building, screenshots, and playtest logs.");
 
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
                             PrimaryButton {
-                                label: "Auto-Configure AI Agents";
+                                label: @tr("Auto-Configure AI Agents");
                                 clicked => { root.install-mcp-clients(); }
                             }
                             SecondaryButton {
-                                label: "Copy MCP Config JSON";
+                                label: @tr("Copy MCP Config JSON");
                                 clicked => { root.copy-mcp-config(); }
                             }
                         }
                     }
 
                     SectionCard {
-                        title: "3D Procedural Prefabs & Local Projects";
-                        subtitle: "Spawn ready-to-play 3D prefabs or open/rebuild existing projects in ~/Documents/LinbloxProjects.";
+                        title: @tr("3D Procedural Prefabs & Local Projects");
+                        subtitle: @tr("Spawn ready-to-play 3D prefabs or open/rebuild existing projects in ~/Documents/LinbloxProjects.");
 
                         HorizontalLayout {
                             spacing: 8px;
                             alignment: start;
-                            ChipButton { label: "+ Vehicle Buggy"; enabled: !root.busy; clicked => { root.spawn-prefab-project("vehicle"); } }
-                            ChipButton { label: "+ Sci-Fi Door"; enabled: !root.busy; clicked => { root.spawn-prefab-project("door"); } }
-                            ChipButton { label: "+ Hotbar Inventory"; enabled: !root.busy; clicked => { root.spawn-prefab-project("inventory"); } }
-                            ChipButton { label: "+ Full Showcase"; enabled: !root.busy; clicked => { root.spawn-prefab-project("showcase"); } }
+                            ChipButton { label: @tr("+ Vehicle Buggy"); enabled: !root.busy; clicked => { root.spawn-prefab-project("vehicle"); } }
+                            ChipButton { label: @tr("+ Sci-Fi Door"); enabled: !root.busy; clicked => { root.spawn-prefab-project("door"); } }
+                            ChipButton { label: @tr("+ Hotbar Inventory"); enabled: !root.busy; clicked => { root.spawn-prefab-project("inventory"); } }
+                            ChipButton { label: @tr("+ Full Showcase"); enabled: !root.busy; clicked => { root.spawn-prefab-project("showcase"); } }
                             Rectangle { horizontal-stretch: 1; }
                             SecondaryButton {
-                                label: "Refresh";
+                                label: @tr("Refresh");
                                 height: 30px;
                                 min-width: 78px;
                                 clicked => { root.refresh-projects(); }
@@ -740,7 +741,7 @@ export component AppWindow inherits Window {
                         }
 
                         if root.local-projects.length == 0 : Text {
-                            text: "No projects found in ~/Documents/LinbloxProjects yet. Generate one above!";
+                            text: @tr("No projects found in ~/Documents/LinbloxProjects yet. Generate one above!");
                             font-size: 12.5px;
                             color: Theme.text-muted;
                         }
@@ -771,13 +772,13 @@ export component AppWindow inherits Window {
                                 }
 
                                 SecondaryButton {
-                                    label: "Rebuild .rbxlx";
+                                    label: @tr("Rebuild .rbxlx");
                                     height: 30px;
                                     enabled: !root.busy;
                                     clicked => { root.rebuild-project(proj.path); }
                                 }
                                 PrimaryButton {
-                                    label: "Open";
+                                    label: @tr("Open");
                                     height: 30px;
                                     min-width: 74px;
                                     enabled: !root.busy;
@@ -795,15 +796,25 @@ export component AppWindow inherits Window {
                     spacing: 18px;
 
                     SectionCard {
-                        title: "Graphics, DXVK & GPU Offload";
-                        subtitle: "Configure rendering backend, Vulkan DXVK version, and hybrid GPU offload.";
+                        title: @tr("Language");
+                        subtitle: @tr("Some messages change the next time you open the app.");
+                        ComboBox {
+                            model: [@tr("Same as the system"), "English", "Português (Brasil)"];
+                            current-index <=> root.language-index;
+                            selected => { root.settings-changed(); }
+                        }
+                    }
+
+                    SectionCard {
+                        title: @tr("Graphics, DXVK & GPU Offload");
+                        subtitle: @tr("Configure rendering backend, Vulkan DXVK version, and hybrid GPU offload.");
 
                         HorizontalLayout {
                             spacing: 12px;
                             VerticalLayout {
                                 horizontal-stretch: 2;
                                 spacing: 4px;
-                                Text { text: "Graphics Renderer"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Graphics Renderer"); font-size: 12px; color: Theme.text-secondary; }
                                 ComboBox {
                                     model: root.renderer-options;
                                     current-index <=> root.renderer-index;
@@ -813,7 +824,7 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "DXVK Version"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("DXVK Version"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.dxvk-version;
                                     placeholder-text: "3.2";
@@ -824,7 +835,7 @@ export component AppWindow inherits Window {
 
                         VerticalLayout {
                             spacing: 4px;
-                            Text { text: "GPU Selection"; font-size: 12px; color: Theme.text-secondary; }
+                            Text { text: @tr("GPU Selection"); font-size: 12px; color: Theme.text-secondary; }
                             ComboBox {
                                 model: root.gpu-options;
                                 current-index <=> root.gpu-index;
@@ -839,8 +850,8 @@ export component AppWindow inherits Window {
                                 spacing: 10px;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    Text { text: "Unlock 240 FPS"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                    Text { text: "Sets DFIntTaskSchedulerTargetFps = 240"; font-size: 11.5px; color: Theme.text-muted; }
+                                    Text { text: @tr("Unlock 240 FPS"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: @tr("Sets DFIntTaskSchedulerTargetFps = 240"); font-size: 11.5px; color: Theme.text-muted; }
                                 }
                                 ToggleSwitch {
                                     checked <=> root.unlock-fps;
@@ -852,8 +863,8 @@ export component AppWindow inherits Window {
                                 spacing: 10px;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    Text { text: "Wine Virtual Desktop"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                    Text { text: "Runs Studio inside a fixed-resolution virtual window"; font-size: 11.5px; color: Theme.text-muted; }
+                                    Text { text: @tr("Wine Virtual Desktop"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: @tr("Runs Studio inside a fixed-resolution virtual window"); font-size: 11.5px; color: Theme.text-muted; }
                                 }
                                 ToggleSwitch {
                                     checked <=> root.virtual-desktop;
@@ -867,7 +878,7 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Virtual Desktop Resolution"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Virtual Desktop Resolution"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.virtual-desktop-res;
                                     placeholder-text: "1920x1080";
@@ -877,10 +888,10 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "DPI Scale (optional, e.g. 96, 120, 144)"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("DPI Scale (optional, e.g. 96, 120, 144)"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.dpi-scale;
-                                    placeholder-text: "Default";
+                                    placeholder-text: @tr("Default");
                                     edited => { root.settings-changed(); }
                                 }
                             }
@@ -888,14 +899,14 @@ export component AppWindow inherits Window {
                     }
 
                     SectionCard {
-                        title: "Wine Runtime";
+                        title: @tr("Wine Runtime");
 
                         HorizontalLayout {
                             spacing: 12px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Wine Source"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Wine Source"); font-size: 12px; color: Theme.text-secondary; }
                                 ComboBox {
                                     model: root.wine-source-options;
                                     current-index <=> root.wine-source-index;
@@ -905,10 +916,10 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 spacing: 4px;
-                                Text { text: "Custom Wine Root (when Custom is selected)"; font-size: 12px; color: Theme.text-secondary; }
+                                Text { text: @tr("Custom Wine Root (when Custom is selected)"); font-size: 12px; color: Theme.text-secondary; }
                                 LineEdit {
                                     text <=> root.custom-wine-root;
-                                    placeholder-text: "/opt/wine-custom";
+                                    placeholder-text: @tr("/opt/wine-custom");
                                     edited => { root.settings-changed(); }
                                 }
                             }
@@ -921,8 +932,8 @@ export component AppWindow inherits Window {
                                 spacing: 10px;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    Text { text: "Dark Theme & ClearType Fonts"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                    Text { text: "Applies smooth fonts, dark Wine palette, and Hyprland popup fixes"; font-size: 11.5px; color: Theme.text-muted; }
+                                    Text { text: @tr("Dark Theme & ClearType Fonts"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: @tr("Applies smooth fonts, dark Wine palette, and Hyprland popup fixes"); font-size: 11.5px; color: Theme.text-muted; }
                                 }
                                 ToggleSwitch {
                                     checked <=> root.studio-dark-theme;
@@ -934,8 +945,8 @@ export component AppWindow inherits Window {
                                 spacing: 10px;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    Text { text: "Native Wine Wayland Driver"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                    Text { text: "Bypass XWayland on Hyprland/Wayland (requires Wine 9+/11+)"; font-size: 11.5px; color: Theme.text-muted; }
+                                    Text { text: @tr("Native Wine Wayland Driver"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                    Text { text: @tr("Bypass XWayland on Hyprland/Wayland (requires Wine 9+/11+)"); font-size: 11.5px; color: Theme.text-muted; }
                                 }
                                 ToggleSwitch {
                                     checked <=> root.wine-wayland;
@@ -948,8 +959,8 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
-                                Text { text: "Verbose Wine Debug Logs"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                Text { text: "Enables WINEDEBUG output in studio-latest.log"; font-size: 11.5px; color: Theme.text-muted; }
+                                Text { text: @tr("Verbose Wine Debug Logs"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                Text { text: @tr("Enables WINEDEBUG output in studio-latest.log"); font-size: 11.5px; color: Theme.text-muted; }
                             }
                             ToggleSwitch {
                                 checked <=> root.debug-logs;
@@ -959,36 +970,36 @@ export component AppWindow inherits Window {
                     }
 
                     SectionCard {
-                        title: "Wine Prefix & Desktop Utilities";
+                        title: @tr("Wine Prefix & Desktop Utilities");
 
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
-                            SecondaryButton { label: "Register Desktop & OAuth"; enabled: !root.busy; clicked => { root.register-desktop(); } }
-                            SecondaryButton { label: "Install WebView2"; enabled: !root.busy; clicked => { root.install-webview2(); } }
-                            SecondaryButton { label: "Open winecfg"; clicked => { root.open-winecfg(); } }
-                            SecondaryButton { label: "Open regedit"; clicked => { root.open-regedit(); } }
+                            SecondaryButton { label: @tr("Register Desktop & OAuth"); enabled: !root.busy; clicked => { root.register-desktop(); } }
+                            SecondaryButton { label: @tr("Install WebView2"); enabled: !root.busy; clicked => { root.install-webview2(); } }
+                            SecondaryButton { label: @tr("Open winecfg"); clicked => { root.open-winecfg(); } }
+                            SecondaryButton { label: @tr("Open regedit"); clicked => { root.open-regedit(); } }
                         }
 
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
-                            SecondaryButton { label: "Open Data Folder"; clicked => { root.open-data-folder(); } }
-                            SecondaryButton { label: "Reset Auth & Publish Cache"; clicked => { root.reset-auth-cache(); } }
-                            DangerButton { label: "Kill Wineserver"; clicked => { root.kill-wineserver(); } }
+                            SecondaryButton { label: @tr("Open Data Folder"); clicked => { root.open-data-folder(); } }
+                            SecondaryButton { label: @tr("Reset Auth & Publish Cache"); clicked => { root.reset-auth-cache(); } }
+                            DangerButton { label: @tr("Kill Wineserver"); clicked => { root.kill-wineserver(); } }
                         }
                     }
 
                     SectionCard {
-                        title: "Application Updates";
-                        subtitle: "Automatically check GitHub Releases for newer Linblox Studio versions.";
+                        title: @tr("Application Updates");
+                        subtitle: @tr("Automatically check GitHub Releases for newer Linblox Studio versions.");
 
                         HorizontalLayout {
                             spacing: 10px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
-                                Text { text: "Check for updates on startup"; font-size: 13px; font-weight: 500; color: Theme.text-primary; }
-                                Text { text: "Current: v" + root.app-version + "  •  Status: " + root.update-status; font-size: 11.5px; color: Theme.text-muted; }
+                                Text { text: @tr("Check for updates on startup"); font-size: 13px; font-weight: 500; color: Theme.text-primary; }
+                                Text { text: @tr("Current: v{}  •  Status: {}", root.app-version, root.update-status); font-size: 11.5px; color: Theme.text-muted; }
                             }
                             ToggleSwitch {
                                 checked <=> root.auto-check-updates;
@@ -1000,12 +1011,12 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             SecondaryButton {
-                                label: "Check for Updates";
+                                label: @tr("Check for Updates");
                                 enabled: !root.busy;
                                 clicked => { root.check-updates(); }
                             }
                             if root.update-available : PrimaryButton {
-                                label: "Install Update (" + root.update-latest-tag + ")";
+                                label: @tr("Install Update ({})", root.update-latest-tag);
                                 enabled: !root.busy;
                                 clicked => { root.install-update(); }
                             }
@@ -1019,8 +1030,8 @@ export component AppWindow inherits Window {
                     spacing: 18px;
 
                     SectionCard {
-                        title: "Custom Roblox Studio FFlags (JSON)";
-                        subtitle: "Overrides written to ClientAppSettings.json (highest priority over renderer defaults).";
+                        title: @tr("Custom Roblox Studio FFlags (JSON)");
+                        subtitle: @tr("Overrides written to ClientAppSettings.json (highest priority over renderer defaults).");
 
                         TextEdit {
                             height: 170px;
@@ -1031,7 +1042,7 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             PrimaryButton {
-                                label: "Save FFlags";
+                                label: @tr("Save FFlags");
                                 enabled: !root.busy;
                                 clicked => { root.save-fflags(); }
                             }
@@ -1039,8 +1050,8 @@ export component AppWindow inherits Window {
                     }
 
                     SectionCard {
-                        title: "Activity & Studio Logs";
-                        subtitle: "Live launcher events and Wine/Studio output from studio-latest.log.";
+                        title: @tr("Activity & Studio Logs");
+                        subtitle: @tr("Live launcher events and Wine/Studio output from studio-latest.log.");
 
                         TextEdit {
                             height: 240px;
@@ -1052,19 +1063,19 @@ export component AppWindow inherits Window {
                             spacing: 10px;
                             alignment: start;
                             SecondaryButton {
-                                label: "Load studio-latest.log";
+                                label: @tr("Load studio-latest.log");
                                 clicked => { root.load-studio-log(); }
                             }
                             SecondaryButton {
-                                label: "Copy Logs";
+                                label: @tr("Copy Logs");
                                 clicked => { root.copy-logs(); }
                             }
                             SecondaryButton {
-                                label: "Clear Logs";
+                                label: @tr("Clear Logs");
                                 clicked => { root.clear-logs(); }
                             }
                             PrimaryButton {
-                                label: "Save Diagnostics File";
+                                label: @tr("Save Diagnostics File");
                                 clicked => { root.save-diagnostics(); }
                             }
                         }
@@ -1111,7 +1122,7 @@ export component AppWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                             }
                             Text {
-                                text: root.studio-plugin-connected ? "Studio Live" : "Waiting for Studio";
+                                text: root.studio-plugin-connected ? @tr("Studio Live") : @tr("Waiting for Studio");
                                 font-size: 12.5px;
                                 font-weight: 600;
                                 color: Theme.text-primary;
@@ -1120,11 +1131,11 @@ export component AppWindow inherits Window {
 
                             Rectangle { width: 8px; }
 
-                            SecondaryButton { label: "Refresh"; height: 30px; min-width: 82px; clicked => { root.ws-refresh-tree(); root.ws-refresh-output(); } }
-                            PrimaryButton { label: "Play"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("start_play"); } }
-                            DangerButton { label: "Stop"; height: 30px; min-width: 74px; clicked => { root.ws-playtest("stop"); } }
-                            SecondaryButton { label: "Undo"; height: 30px; min-width: 72px; clicked => { root.ws-undo(); } }
-                            SecondaryButton { label: "Redo"; height: 30px; min-width: 72px; clicked => { root.ws-redo(); } }
+                            SecondaryButton { label: @tr("Refresh"); height: 30px; min-width: 82px; clicked => { root.ws-refresh-tree(); root.ws-refresh-output(); } }
+                            PrimaryButton { label: @tr("Play"); height: 30px; min-width: 74px; clicked => { root.ws-playtest("start_play"); } }
+                            DangerButton { label: @tr("Stop"); height: 30px; min-width: 74px; clicked => { root.ws-playtest("stop"); } }
+                            SecondaryButton { label: @tr("Undo"); height: 30px; min-width: 72px; clicked => { root.ws-undo(); } }
+                            SecondaryButton { label: @tr("Redo"); height: 30px; min-width: 72px; clicked => { root.ws-redo(); } }
                         }
                     }
 
@@ -1146,21 +1157,21 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Text {
-                                        text: "Explorer";
+                                        text: @tr("Explorer");
                                         font-size: 11px;
                                         font-weight: 700;
                                         color: Theme.text-secondary;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
                                     }
-                                    ChipButton { label: "+Part"; height: 24px; clicked => { root.ws-create-quick("Part"); } }
-                                    ChipButton { label: "+Script"; height: 24px; clicked => { root.ws-create-quick("Script"); } }
-                                    ChipButton { label: "+Folder"; height: 24px; clicked => { root.ws-create-quick("Folder"); } }
+                                    ChipButton { label: @tr("+Part"); height: 24px; clicked => { root.ws-create-quick("Part"); } }
+                                    ChipButton { label: @tr("+Script"); height: 24px; clicked => { root.ws-create-quick("Script"); } }
+                                    ChipButton { label: @tr("+Folder"); height: 24px; clicked => { root.ws-create-quick("Folder"); } }
                                 }
 
                                 LineEdit {
                                     text <=> root.ws-filter;
-                                    placeholder-text: "Filter instances...";
+                                    placeholder-text: @tr("Filter instances...");
                                     edited => { root.ws-refresh-tree(); }
                                 }
 
@@ -1173,7 +1184,7 @@ export component AppWindow inherits Window {
                                         alignment: start;
 
                                         if root.ws-tree.length == 0 : Text {
-                                            text: "Open a place in Roblox Studio and click Refresh to load the live DataModel tree.";
+                                            text: @tr("Open a place in Roblox Studio and click Refresh to load the live DataModel tree.");
                                             font-size: 12px;
                                             color: Theme.text-muted;
                                             wrap: word-wrap;
@@ -1241,7 +1252,7 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         spacing: 2px;
                                         Text {
-                                            text: root.ws-selected-path == "" ? "Select an instance in Explorer" : root.ws-selected-path;
+                                            text: root.ws-selected-path == "" ? @tr("Select an instance in Explorer") : root.ws-selected-path;
                                             font-size: 13.5px;
                                             font-weight: 600;
                                             color: Theme.text-primary;
@@ -1254,13 +1265,13 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     if root.ws-selected-is-script : PrimaryButton {
-                                        label: "Save Script";
+                                        label: @tr("Save Script");
                                         height: 30px;
                                         min-width: 96px;
                                         clicked => { root.ws-save-script(); }
                                     }
                                     if root.ws-selected-path != "" : DangerButton {
-                                        label: "Delete";
+                                        label: @tr("Delete");
                                         height: 30px;
                                         min-width: 72px;
                                         clicked => { root.ws-delete-selected(); }
@@ -1330,15 +1341,15 @@ export component AppWindow inherits Window {
                                         LineEdit {
                                             width: 140px;
                                             text <=> root.ws-edit-prop-key;
-                                            placeholder-text: "Property (e.g. Color)";
+                                            placeholder-text: @tr("Property (e.g. Color)");
                                         }
                                         LineEdit {
                                             horizontal-stretch: 1;
                                             text <=> root.ws-edit-prop-val;
-                                            placeholder-text: "Value (e.g. [0,170,255] or true or Neon)";
+                                            placeholder-text: @tr("Value (e.g. [0,170,255] or true or Neon)");
                                         }
                                         PrimaryButton {
-                                            label: "Apply";
+                                            label: @tr("Apply");
                                             height: 32px;
                                             min-width: 78px;
                                             clicked => { root.ws-apply-property(); }
@@ -1351,7 +1362,7 @@ export component AppWindow inherits Window {
 
                     // Bottom panel: Live Output Console + Luau Command Bar
                     SectionCard {
-                        title: "Live Studio Output & Luau Command Bar";
+                        title: @tr("Live Studio Output & Luau Command Bar");
 
                         TextEdit {
                             height: 120px;
@@ -1364,23 +1375,23 @@ export component AppWindow inherits Window {
                             LineEdit {
                                 horizontal-stretch: 1;
                                 text <=> root.ws-command-luau;
-                                placeholder-text: "Run Luau in Studio (e.g. print(#workspace:GetChildren()))";
+                                placeholder-text: @tr("Run Luau in Studio (e.g. print(#workspace:GetChildren()))");
                                 accepted => { root.ws-run-command(); }
                             }
                             PrimaryButton {
-                                label: "Run Luau";
+                                label: @tr("Run Luau");
                                 height: 32px;
                                 min-width: 90px;
                                 clicked => { root.ws-run-command(); }
                             }
                             SecondaryButton {
-                                label: "Edit Last Error";
+                                label: @tr("Edit Last Error");
                                 height: 32px;
                                 min-width: 110px;
                                 clicked => { root.ws-edit-last-error(); }
                             }
                             SecondaryButton {
-                                label: "Clear Output";
+                                label: @tr("Clear Output");
                                 height: 32px;
                                 min-width: 96px;
                                 clicked => { root.ws-clear-output(); }
@@ -1469,7 +1480,7 @@ export component AppWindow inherits Window {
                 wrap: word-wrap;
             }
             SecondaryButton {
-                label: "Dismiss";
+                label: @tr("Dismiss");
                 height: 30px;
                 clicked => { root.toast-visible = false; }
             }

@@ -1,5 +1,6 @@
 //! Looks for common problems in a place file before it is published. Nothing is changed or sent.
 
+use crate::i18n::mark;
 use anyhow::{bail, Context, Result};
 use rbx_dom_weak::types::{Ref, Variant};
 use rbx_dom_weak::{ustr, Instance, WeakDom};
@@ -31,25 +32,25 @@ impl Problem {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::ScriptError => "Scripts with errors",
-            Self::RemoteCode => "Scripts that load code from outside your game",
-            Self::LoadStringEnabled => "LoadStringEnabled is on",
-            Self::LooseParts => "Parts that will fall",
-            Self::TooBigForPhones => "Screens that may not fit on phones",
-            Self::ManyParts => "A lot of parts",
-            Self::NoSpawn => "No spawn point",
+            Self::ScriptError => mark("Scripts with errors"),
+            Self::RemoteCode => mark("Scripts that load code from outside your game"),
+            Self::LoadStringEnabled => mark("LoadStringEnabled is on"),
+            Self::LooseParts => mark("Parts that will fall"),
+            Self::TooBigForPhones => mark("Screens that may not fit on phones"),
+            Self::ManyParts => mark("A lot of parts"),
+            Self::NoSpawn => mark("No spawn point"),
         }
     }
 
     pub fn advice(self) -> &'static str {
         match self {
-            Self::ScriptError => "They won't run. Open each one and fix the marked line.",
-            Self::RemoteCode => "Someone else can change that code at any time. Free models use this to hide backdoors. Keep it only if you trust the author.",
-            Self::LoadStringEnabled => "It lets text run as code on your server. Turn it off in ServerScriptService unless you need it.",
-            Self::LooseParts => "They are not anchored or attached to anything. Anchor them if they should stay in place.",
-            Self::TooBigForPhones => "Their size is fixed and larger than a small phone. Use Scale instead of Offset, or add a UIScale.",
-            Self::ManyParts => "Phones may run slowly. Try the game on a phone, and join small parts into meshes.",
-            Self::NoSpawn => "Players start at the center of the map. Add a SpawnLocation, unless a script moves them.",
+            Self::ScriptError => mark("They won't run. Open each one and fix the marked line."),
+            Self::RemoteCode => mark("Someone else can change that code at any time. Free models use this to hide backdoors. Keep it only if you trust the author."),
+            Self::LoadStringEnabled => mark("It lets text run as code on your server. Turn it off in ServerScriptService unless you need it."),
+            Self::LooseParts => mark("They are not anchored or attached to anything. Anchor them if they should stay in place."),
+            Self::TooBigForPhones => mark("Their size is fixed and larger than a small phone. Use Scale instead of Offset, or add a UIScale."),
+            Self::ManyParts => mark("Phones may run slowly. Try the game on a phone, and join small parts into meshes."),
+            Self::NoSpawn => mark("Players start at the center of the map. Add a SpawnLocation, unless a script moves them."),
         }
     }
 }
@@ -129,11 +130,11 @@ fn source_of(inst: &Instance) -> Option<&str> {
 fn check(dom: &WeakDom) -> Report {
     let mut found: BTreeMap<Problem, Vec<String>> = BTreeMap::new();
     let mut report = Report::default();
-    let path = |inst: &Instance| match dom.full_path_of(inst.referent(), ".") {
-        full => full
-            .strip_prefix("DataModel.")
+    let path = |inst: &Instance| {
+        let full = dom.full_path_of(inst.referent(), ".");
+        full.strip_prefix("DataModel.")
             .map(str::to_string)
-            .unwrap_or(full),
+            .unwrap_or(full)
     };
 
     let attached = attached_parts(dom);

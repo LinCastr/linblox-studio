@@ -120,6 +120,8 @@ pub struct AppConfig {
     /// 0 when the file was saved by a release that did not have this field.
     #[serde(default)]
     pub settings_version: u32,
+    /// `auto`, or one of `i18n::LANGUAGES`.
+    pub language: String,
     pub renderer: Renderer,
     pub dxvk_version: String,
     pub gpu_mode: String,
@@ -151,6 +153,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             settings_version: SETTINGS_VERSION,
+            language: "auto".to_string(),
             renderer: Renderer::Dxvk,
             dxvk_version: "3.2".to_string(),
             gpu_mode: "auto".to_string(),

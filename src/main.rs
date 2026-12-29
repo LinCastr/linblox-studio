@@ -15,6 +15,7 @@ mod gpu;
 mod gui;
 mod history;
 mod hyprland;
+mod i18n;
 mod logs;
 mod mcp;
 mod notify;
@@ -41,6 +42,7 @@ use crate::desktop::{
 };
 use crate::gpu::detect_gpus;
 use crate::gui::launch::{launch_with_window, LaunchOutcome};
+use crate::i18n::{t, tf};
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, inject_prefab_into_project_dir, PrefabKind};
@@ -195,6 +197,7 @@ fn main() -> Result<()> {
     let paths = AppPaths::resolve()?;
     paths.ensure_dirs()?;
     let config = AppConfig::load(&paths)?;
+    i18n::init(&config.language);
 
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
@@ -556,15 +559,12 @@ fn start_sync(
     let folder = source.folder(paths);
     let (summary, body, server) = match rojo::serve(paths, source) {
         Ok(server) => (
-            "Your project is open",
-            format!(
-                "In Studio, press Connect in the Rojo message. Then every script you save in {} goes to Studio.",
-                folder.display()
-            ),
+            t("Your project is open"),
+            tf("In Studio, press Connect in the Rojo message. Then every script you save in {} goes to Studio.", &[&folder.display()]),
             Some(server),
         ),
         Err(e) => (
-            "Your project is open, but its scripts are not syncing",
+            t("Your project is open, but its scripts are not syncing"),
             format!("{e:#}"),
             None,
         ),
@@ -572,7 +572,7 @@ fn start_sync(
     if from_terminal {
         println!("{summary}. {body}");
     } else {
-        notify::notify(summary, &body);
+        notify::notify(&summary, &body);
     }
     server
 }

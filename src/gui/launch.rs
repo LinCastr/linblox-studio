@@ -4,6 +4,7 @@ use super::LaunchWindow;
 use crate::bootstrap::bootstrap_and_launch;
 use crate::cdn::{ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, InstallState};
+use crate::i18n::{t, tf, window_language};
 use crate::paths::AppPaths;
 use anyhow::{anyhow, Result};
 use slint::ComponentHandle;
@@ -30,6 +31,7 @@ pub fn launch_with_window(
 ) -> Result<LaunchOutcome> {
     let ui = LaunchWindow::new().map_err(|e| anyhow!("Failed to create window: {e}"))?;
     let _ = slint::set_xdg_app_id("linblox-studio");
+    let _ = slint::select_bundled_translation(window_language(&config.language));
     let installed = InstallState::load(paths)
         .installed_guid
         .is_some_and(|guid| paths.studio_exe(&guid).exists());
@@ -70,7 +72,7 @@ pub fn launch_with_window(
         let weak = ui.as_weak();
         move |ev: ProgressEvent| {
             let _ = weak.upgrade_in_event_loop(move |w| {
-                w.set_detail(format!("{}: {}", ev.stage, ev.detail).into());
+                w.set_detail(format!("{}: {}", t(&ev.stage), ev.detail).into());
                 w.set_progress(ev.fraction as f32);
             });
         }
@@ -122,8 +124,9 @@ fn describe(error: &anyhow::Error) -> String {
         .filter_map(|cause| cause.downcast_ref::<reqwest::Error>())
         .any(|e| e.is_connect() || e.is_timeout());
     if offline {
-        return format!(
-            "Could not connect. Check your internet connection and try again.\n\nDetails: {error}"
+        return tf(
+            "Could not connect. Check your internet connection and try again.\n\nDetails: {}",
+            &[error],
         );
     }
     format!("{error:#}")
