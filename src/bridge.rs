@@ -47,7 +47,11 @@ pub fn load_or_create_bridge_token(paths: &AppPaths) -> Result<String> {
 
     let dir = file.parent().context("Bridge token path has no parent")?;
     fs::create_dir_all(dir)?;
-    let staged = dir.join(format!(".bridge-token-{}-{}", std::process::id(), &token[..8]));
+    let staged = dir.join(format!(
+        ".bridge-token-{}-{}",
+        std::process::id(),
+        &token[..8]
+    ));
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -60,8 +64,7 @@ pub fn load_or_create_bridge_token(paths: &AppPaths) -> Result<String> {
     let linked = fs::hard_link(&staged, file);
     if linked.is_err() && read_bridge_token(file).is_none() {
         // The file exists but is damaged, or the filesystem has no hard links.
-        fs::rename(&staged, file)
-            .with_context(|| format!("Could not write {}", file.display()))?;
+        fs::rename(&staged, file).with_context(|| format!("Could not write {}", file.display()))?;
     }
     let _ = fs::remove_file(&staged);
     read_bridge_token(file).with_context(|| format!("Could not read {}", file.display()))
@@ -158,7 +161,11 @@ impl BridgeState {
         }
     }
 
-    pub fn recent_studio_logs(&self, limit: usize, level_filter: Option<&str>) -> Vec<StudioLogEntry> {
+    pub fn recent_studio_logs(
+        &self,
+        limit: usize,
+        level_filter: Option<&str>,
+    ) -> Vec<StudioLogEntry> {
         let guard = self.studio_logs.lock().unwrap();
         let filtered: Vec<StudioLogEntry> = guard
             .iter()
@@ -325,7 +332,11 @@ async fn serve_bridge(listener: TcpListener, state: BridgeState) -> Result<()> {
 }
 
 /// Attempts to notify an already-running bridge instance on `port` to switch its active watched project.
-pub async fn set_remote_active_project(port: u16, token: &str, project_dir: &PathBuf) -> Result<()> {
+pub async fn set_remote_active_project(
+    port: u16,
+    token: &str,
+    project_dir: &PathBuf,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;
@@ -470,7 +481,11 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             write_json_response(&mut stream, 200, &payload.to_string()).await?;
         }
         ("GET", "/studio/poll") => {
-            let secs = if query == "session=play" { PLAYTEST_POLL_TIMEOUT_SECS } else { STUDIO_POLL_TIMEOUT_SECS };
+            let secs = if query == "session=play" {
+                PLAYTEST_POLL_TIMEOUT_SECS
+            } else {
+                STUDIO_POLL_TIMEOUT_SECS
+            };
             let mut byte = [0u8; 1];
             let cmd = tokio::select! {
                 cmd = state.poll_next_command(Duration::from_secs(secs)) => cmd,
@@ -480,27 +495,25 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             let payload = json!({ "command": cmd });
             write_json_response(&mut stream, 200, &payload.to_string()).await?;
         }
-        ("POST", "/studio/result") => {
-            match serde_json::from_slice::<StudioRpcResult>(body) {
-                Ok(res) => {
-                    let delivered = state.complete_rpc(res);
-                    write_json_response(
-                        &mut stream,
-                        200,
-                        &json!({ "ok": true, "delivered": delivered }).to_string(),
-                    )
-                    .await?;
-                }
-                Err(e) => {
-                    write_json_response(
-                        &mut stream,
-                        400,
-                        &json!({ "error": format!("Invalid RPC result JSON: {e}") }).to_string(),
-                    )
-                    .await?;
-                }
+        ("POST", "/studio/result") => match serde_json::from_slice::<StudioRpcResult>(body) {
+            Ok(res) => {
+                let delivered = state.complete_rpc(res);
+                write_json_response(
+                    &mut stream,
+                    200,
+                    &json!({ "ok": true, "delivered": delivered }).to_string(),
+                )
+                .await?;
             }
-        }
+            Err(e) => {
+                write_json_response(
+                    &mut stream,
+                    400,
+                    &json!({ "error": format!("Invalid RPC result JSON: {e}") }).to_string(),
+                )
+                .await?;
+            }
+        },
         ("POST", "/studio/logs") => {
             state.touch_studio_heartbeat();
             match serde_json::from_slice::<LogsIngestRequest>(body) {
@@ -531,12 +544,8 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                 .min(MAX_STUDIO_LOGS);
             let level = parse_query_param(query, "level");
             let entries = state.recent_studio_logs(limit, level);
-            write_json_response(
-                &mut stream,
-                200,
-                &json!({ "entries": entries }).to_string(),
-            )
-            .await?;
+            write_json_response(&mut stream, 200, &json!({ "entries": entries }).to_string())
+                .await?;
         }
         ("DELETE", "/studio/logs") | ("POST", "/studio/logs/clear") => {
             let cleared = state.clear_studio_logs();
@@ -560,7 +569,8 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                     return Ok(());
                 }
             };
-            let timeout = Duration::from_millis(req.timeout_ms.unwrap_or(20_000).clamp(1_000, 60_000));
+            let timeout =
+                Duration::from_millis(req.timeout_ms.unwrap_or(20_000).clamp(1_000, 60_000));
             match state
                 .execute_studio_rpc(req.action, req.params, timeout)
                 .await
@@ -591,7 +601,10 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
                     return Ok(());
                 }
             };
-            let new_dir = req.project_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+            let new_dir = req
+                .project_dir
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
             if let Some(ref dir) = new_dir {
                 if let Ok((bp, _)) = rebuild_project_from_disk(dir) {
                     *state.latest_blueprint.write().unwrap() = Some(bp);
@@ -750,7 +763,9 @@ async fn handle_connection(mut stream: TcpStream, state: BridgeState) -> Result<
             }
             for m in req.shared_modules {
                 fs::write(
-                    target_dir.join("src/shared").join(format!("{}.luau", script_file_stem(&m.name))),
+                    target_dir
+                        .join("src/shared")
+                        .join(format!("{}.luau", script_file_stem(&m.name))),
                     m.source,
                 )?;
             }
@@ -814,9 +829,7 @@ async fn write_json_response(stream: &mut TcpStream, status: u16, body: &str) ->
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|w| w == needle)
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
@@ -841,7 +854,11 @@ mod tests {
             .await
             .expect("bridge should answer promptly")
             .unwrap();
-        String::from_utf8_lossy(&buf[..n]).split(' ').nth(1).unwrap_or("closed").to_string()
+        String::from_utf8_lossy(&buf[..n])
+            .split(' ')
+            .nth(1)
+            .unwrap_or("closed")
+            .to_string()
     }
 
     #[tokio::test]
@@ -853,26 +870,44 @@ mod tests {
                 "POST /rpc HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\nContent-Type: text/plain\r\n{forged}Content-Length: {}\r\n\r\n{body}",
                 body.len()
             );
-            assert_eq!(status_of(&addr, request).await, "401", "forged header: {forged:?}");
+            assert_eq!(
+                status_of(&addr, request).await,
+                "401",
+                "forged header: {forged:?}"
+            );
         }
-        assert_eq!(state.next_cmd_id.load(Ordering::SeqCst), 1, "no command may be queued");
+        assert_eq!(
+            state.next_cmd_id.load(Ordering::SeqCst),
+            1,
+            "no command may be queued"
+        );
     }
 
     #[tokio::test]
     async fn every_route_requires_the_token() {
         let (addr, _state) = start_bridge().await;
-        for target in ["GET /health", "GET /studio/poll", "GET /studio/logs", "GET /sync-project", "GET /nope"] {
+        for target in [
+            "GET /health",
+            "GET /studio/poll",
+            "GET /studio/logs",
+            "GET /sync-project",
+            "GET /nope",
+        ] {
             let request = format!("{target} HTTP/1.1\r\nHost: {addr}\r\n\r\n");
             assert_eq!(status_of(&addr, request).await, "401", "{target}");
         }
-        let request = format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nx-linblox-token: {TEST_TOKEN}\r\n\r\n");
+        let request = format!(
+            "GET /health HTTP/1.1\r\nHost: {addr}\r\nx-linblox-token: {TEST_TOKEN}\r\n\r\n"
+        );
         assert_eq!(status_of(&addr, request).await, "200");
     }
 
     #[tokio::test]
     async fn a_closed_playtest_does_not_swallow_the_next_command() {
         let (addr, state) = start_bridge().await;
-        let poll = format!("GET /studio/poll HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\n\r\n");
+        let poll = format!(
+            "GET /studio/poll HTTP/1.1\r\nHost: {addr}\r\nX-Linblox-Token: {TEST_TOKEN}\r\n\r\n"
+        );
         let mut closed = TcpStream::connect(&addr).await.unwrap();
         closed.write_all(poll.as_bytes()).await.unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -882,7 +917,9 @@ mod tests {
         open.write_all(poll.as_bytes()).await.unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         tokio::spawn(async move {
-            let _ = state.execute_studio_rpc("undo".into(), json!({}), Duration::from_secs(3)).await;
+            let _ = state
+                .execute_studio_rpc("undo".into(), json!({}), Duration::from_secs(3))
+                .await;
         });
         let mut buf = vec![0u8; 512];
         let n = tokio::time::timeout(Duration::from_secs(2), open.read(&mut buf))
@@ -968,7 +1005,11 @@ mod tests {
         });
 
         let res = state
-            .execute_studio_rpc("get_tree".into(), json!({ "path": "Workspace" }), Duration::from_secs(2))
+            .execute_studio_rpc(
+                "get_tree".into(),
+                json!({ "path": "Workspace" }),
+                Duration::from_secs(2),
+            )
             .await
             .expect("rpc should succeed");
 

@@ -20,7 +20,11 @@ impl GpuCard {
     }
 
     pub fn display_label(&self) -> String {
-        let kind = if self.is_discrete { "Discrete" } else { "Integrated" };
+        let kind = if self.is_discrete {
+            "Discrete"
+        } else {
+            "Integrated"
+        };
         format!("{} ({}, {})", self.description, self.driver, kind)
     }
 }
@@ -161,7 +165,10 @@ pub fn gpu_env_overrides(card: &GpuCard) -> BTreeMap<String, String> {
     let egl_dir = Path::new("/usr/share/glvnd/egl_vendor.d");
     if card.is_nvidia() {
         env.insert("__NV_PRIME_RENDER_OFFLOAD".to_string(), "1".to_string());
-        env.insert("__GLX_VENDOR_LIBRARY_NAME".to_string(), "nvidia".to_string());
+        env.insert(
+            "__GLX_VENDOR_LIBRARY_NAME".to_string(),
+            "nvidia".to_string(),
+        );
         let nv_egl = egl_dir.join("10_nvidia.json");
         if nv_egl.exists() {
             env.insert(
@@ -214,7 +221,10 @@ mod tests {
         let chosen = select_gpu(&cards, "auto").expect("should pick discrete GPU");
         assert_eq!(chosen.vendor_id, "10de");
         let env = gpu_env_overrides(chosen);
-        assert_eq!(env.get("__NV_PRIME_RENDER_OFFLOAD").map(String::as_str), Some("1"));
+        assert_eq!(
+            env.get("__NV_PRIME_RENDER_OFFLOAD").map(String::as_str),
+            Some("1")
+        );
         assert_eq!(env.get("DRI_PRIME").map(String::as_str), Some("10de:25ec!"));
     }
 }

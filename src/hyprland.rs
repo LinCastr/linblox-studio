@@ -23,7 +23,9 @@ pub fn tile_studio_in_background() {
 
 fn watch(socket: PathBuf) {
     std::thread::spawn(move || {
-        let Ok(stream) = UnixStream::connect(&socket) else { return };
+        let Ok(stream) = UnixStream::connect(&socket) else {
+            return;
+        };
         let mut handled = HashSet::new();
         tile_new_windows(&mut handled);
         for event in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -37,7 +39,12 @@ fn watch(socket: PathBuf) {
 fn event_socket() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
     let instance = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-    Some(PathBuf::from(runtime).join("hypr").join(instance).join(".socket2.sock"))
+    Some(
+        PathBuf::from(runtime)
+            .join("hypr")
+            .join(instance)
+            .join(".socket2.sock"),
+    )
 }
 
 fn tile_new_windows(handled: &mut HashSet<String>) {
@@ -52,7 +59,10 @@ fn tile_new_windows(handled: &mut HashSet<String>) {
 fn tile_until_it_stays(address: &str) {
     for _ in 0..TILE_ATTEMPTS {
         std::thread::sleep(TILE_RETRY_DELAY);
-        if !floating_main_windows(&clients()).iter().any(|a| a == address) {
+        if !floating_main_windows(&clients())
+            .iter()
+            .any(|a| a == address)
+        {
             return;
         }
         tile(address);
@@ -113,7 +123,11 @@ fn floating_main_windows(clients: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter(|c| c["floating"].as_bool() == Some(true))
-        .filter(|c| text(c, "class").to_ascii_lowercase().contains("robloxstudiobeta"))
+        .filter(|c| {
+            text(c, "class")
+                .to_ascii_lowercase()
+                .contains("robloxstudiobeta")
+        })
         // Dialogs have other titles and must keep floating.
         .filter(|c| text(c, "title").ends_with("Roblox Studio"))
         .map(|c| text(c, "address"))
@@ -158,15 +172,17 @@ mod tests {
         ] {
             let mut clients = other_pages.to_vec();
             clients.push(window("0x9", title));
-            assert_eq!(login_tab_window(&json!(clients)), Some("0x9".into()), "{title}");
+            assert_eq!(
+                login_tab_window(&json!(clients)),
+                Some("0x9".into()),
+                "{title}"
+            );
         }
     }
 
     #[test]
     fn only_floating_studio_main_windows_are_tiled() {
-        let window = |address: &str, class: &str, title: &str, floating: bool| {
-            json!({ "address": address, "class": class, "title": title, "floating": floating })
-        };
+        let window = |address: &str, class: &str, title: &str, floating: bool| json!({ "address": address, "class": class, "title": title, "floating": floating });
         let studio = "robloxstudiobeta.exe";
         let clients = json!([
             window("0x1", studio, "Roblox Studio", true),

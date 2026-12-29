@@ -27,9 +27,11 @@ use crate::bridge::{
 };
 use crate::cdn::{fetch_latest_version, ProgressCallback};
 use crate::config::{AiProvider, AppConfig, InstallState};
-use crate::desktop::{ensure_desktop_integration, install_desktop_integration, is_desktop_registered};
-use crate::gui::launch::{launch_with_window, LaunchOutcome};
+use crate::desktop::{
+    ensure_desktop_integration, install_desktop_integration, is_desktop_registered,
+};
 use crate::gpu::detect_gpus;
+use crate::gui::launch::{launch_with_window, LaunchOutcome};
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, inject_prefab_into_project_dir, PrefabKind};
@@ -237,11 +239,7 @@ fn main() -> Result<()> {
             }
             AiCommands::Build { project_dir } => {
                 let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
-                println!(
-                    "✓ Rebuilt '{}' -> {}",
-                    bp.name,
-                    rbxlx_path.display()
-                );
+                println!("✓ Rebuilt '{}' -> {}", bp.name, rbxlx_path.display());
                 Ok(())
             }
             AiCommands::Watch { project_dir } => {
@@ -251,7 +249,11 @@ fn main() -> Result<()> {
                 let token = load_or_create_bridge_token(&paths)?;
                 let (bp, rbxlx_path) = rebuild_project_from_disk(&project_dir)?;
                 if rt
-                    .block_on(set_remote_active_project(ai_cfg.bridge_port, &token, &project_dir))
+                    .block_on(set_remote_active_project(
+                        ai_cfg.bridge_port,
+                        &token,
+                        &project_dir,
+                    ))
                     .is_ok()
                 {
                     println!(
@@ -280,10 +282,7 @@ fn main() -> Result<()> {
                 let pkind = PrefabKind::from_slug(&kind)?;
                 let rbxlx_path = if let Some(proj_dir) = project {
                     let out = inject_prefab_into_project_dir(&proj_dir, pkind)?;
-                    println!(
-                        "✓ Injected prefab '{kind}' into {}",
-                        out.display()
-                    );
+                    println!("✓ Injected prefab '{kind}' into {}", out.display());
                     out
                 } else {
                     let mut bp = build_prefab_blueprint(pkind, [0.0, 0.0, -16.0], true);
@@ -309,7 +308,11 @@ fn main() -> Result<()> {
                 "✓ Linblox AI Bridge listening on http://127.0.0.1:{}",
                 config.ai.bridge_port
             );
-            let state = BridgeState::new(config.ai.clone(), project, &load_or_create_bridge_token(&paths)?);
+            let state = BridgeState::new(
+                config.ai.clone(),
+                project,
+                &load_or_create_bridge_token(&paths)?,
+            );
             rt.block_on(run_bridge_server(config.ai.bridge_port, state))
         }
         Commands::Mcp => rt.block_on(mcp::run_mcp_stdio_server(&paths, &config)),
@@ -389,12 +392,7 @@ fn main() -> Result<()> {
     }
 }
 
-fn cli_launch(
-    rt: &Runtime,
-    paths: &AppPaths,
-    config: &AppConfig,
-    args: &[String],
-) -> Result<()> {
+fn cli_launch(rt: &Runtime, paths: &AppPaths, config: &AppConfig, args: &[String]) -> Result<()> {
     if let Err(e) = ensure_desktop_integration() {
         tracing::warn!("Could not register the app menu icon: {e:#}");
     }
@@ -407,9 +405,15 @@ fn cli_launch(
             .map(PathBuf::from)
     });
 
-    let is_auth = args.iter().any(|a| a.trim().starts_with("roblox-studio-auth:"));
+    let is_auth = args
+        .iter()
+        .any(|a| a.trim().starts_with("roblox-studio-auth:"));
     if !is_auth {
-        let state = BridgeState::new(config.ai.clone(), active_proj, &load_or_create_bridge_token(paths)?);
+        let state = BridgeState::new(
+            config.ai.clone(),
+            active_proj,
+            &load_or_create_bridge_token(paths)?,
+        );
         let port = config.ai.bridge_port;
         rt.spawn(async move {
             let _ = run_bridge_server(port, state).await;
@@ -422,7 +426,10 @@ fn cli_launch(
         let cb = cli_progress_printer();
         let result = rt.block_on(bootstrap_and_launch(paths, config, args, Some(cb)));
         if let (Err(e), false) = (&result, from_terminal) {
-            notify::notify("The browser login could not reach Roblox Studio", &format!("{e:#}"));
+            notify::notify(
+                "The browser login could not reach Roblox Studio",
+                &format!("{e:#}"),
+            );
             // The notification is sent from another thread.
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
@@ -501,7 +508,11 @@ async fn print_status(paths: &AppPaths, config: &AppConfig) -> Result<()> {
     );
 
     match resolve_local_wine_bins(paths, config) {
-        Ok(b) => println!("Active Wine    : {} ({})", b.version_string(), b.wine.display()),
+        Ok(b) => println!(
+            "Active Wine    : {} ({})",
+            b.version_string(),
+            b.wine.display()
+        ),
         Err(e) => println!("Active Wine    : Not found ({e})"),
     }
 
@@ -575,6 +586,9 @@ mod tests {
     #[test]
     fn cli_help_states_project_is_not_affiliated_with_roblox() {
         let help = Cli::command().render_long_help().to_string();
-        assert!(help.contains("not affiliated with"), "missing notice in:\n{help}");
+        assert!(
+            help.contains("not affiliated with"),
+            "missing notice in:\n{help}"
+        );
     }
 }

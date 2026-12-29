@@ -1,8 +1,6 @@
 use crate::config::{AiProvider, AiSettings};
 use crate::prefabs::{build_prefab_blueprint, PrefabKind};
-use crate::rbxlx::{
-    GameBlueprint, HudLabelSpec, LightingSpec, PartSpec, ScriptSpec, ToolSpec,
-};
+use crate::rbxlx::{GameBlueprint, HudLabelSpec, LightingSpec, PartSpec, ScriptSpec, ToolSpec};
 use anyhow::{bail, Context, Result};
 use serde_json::json;
 use std::time::Duration;
@@ -141,7 +139,9 @@ async fn call_gemini(settings: &AiSettings, user_msg: &str) -> Result<String> {
     } else {
         std::env::var("GEMINI_API_KEY")
             .or_else(|_| std::env::var("GOOGLE_API_KEY"))
-            .context("Gemini API key missing: set it in AI Studio settings or GEMINI_API_KEY env var")?
+            .context(
+                "Gemini API key missing: set it in AI Studio settings or GEMINI_API_KEY env var",
+            )?
     };
 
     let model = if settings.model.trim().is_empty() {
@@ -204,14 +204,16 @@ async fn call_openai_compatible(settings: &AiSettings, user_msg: &str) -> Result
         .timeout(Duration::from_secs(120))
         .build()?;
 
-    let mut req = client.post(format!("{base}/chat/completions")).json(&json!({
-        "model": model,
-        "response_format": { "type": "json_object" },
-        "messages": [
-            { "role": "system", "content": SYSTEM_PROMPT },
-            { "role": "user", "content": user_msg }
-        ]
-    }));
+    let mut req = client
+        .post(format!("{base}/chat/completions"))
+        .json(&json!({
+            "model": model,
+            "response_format": { "type": "json_object" },
+            "messages": [
+                { "role": "system", "content": SYSTEM_PROMPT },
+                { "role": "user", "content": user_msg }
+            ]
+        }));
 
     if !key.is_empty() {
         req = req.bearer_auth(key);
@@ -240,7 +242,11 @@ pub fn parse_blueprint_json(raw: &str) -> Result<GameBlueprint> {
 /// tailored to the user's prompt genre (Obby, Tycoon, Arena Combat, or Speed Simulator).
 pub fn build_procedural_blueprint(prompt: &str, additive: bool) -> GameBlueprint {
     let lower = prompt.to_ascii_lowercase();
-    let origin = if additive { [0.0, 0.0, -24.0] } else { [0.0, 0.0, -16.0] };
+    let origin = if additive {
+        [0.0, 0.0, -24.0]
+    } else {
+        [0.0, 0.0, -16.0]
+    };
 
     if lower.contains("showcase") || lower.contains("prefab") || lower.contains("sandbox") {
         build_prefab_blueprint(PrefabKind::SandboxShowcase, origin, !additive)
@@ -349,7 +355,11 @@ end)"#
                 [8.0, 1.2, 8.0]
             },
             color: if is_checkpoint { [50, 255, 120] } else { col },
-            material: if is_checkpoint { "Neon".into() } else { "SmoothPlastic".into() },
+            material: if is_checkpoint {
+                "Neon".into()
+            } else {
+                "SmoothPlastic".into()
+            },
             light_brightness: if is_checkpoint { Some(1.6) } else { None },
             ..Default::default()
         });

@@ -306,7 +306,10 @@ mod tests {
         let mut chosen = old;
         chosen.wine_source = WineSource::System;
         let saved = toml::to_string_pretty(&chosen).unwrap();
-        assert_eq!(AppConfig::from_toml(&saved).unwrap().wine_source, WineSource::System);
+        assert_eq!(
+            AppConfig::from_toml(&saved).unwrap().wine_source,
+            WineSource::System
+        );
 
         let custom = AppConfig::from_toml("wine_source = \"custom\"\n").unwrap();
         assert_eq!(custom.wine_source, WineSource::Custom);
@@ -318,7 +321,6 @@ mod tests {
         assert_eq!(AppConfig::default().wine_source, WineSource::Kombucha);
     }
 
-
     #[test]
     fn effective_fflags_sets_renderer_and_preserves_overrides() {
         let mut cfg = AppConfig::default();
@@ -328,9 +330,18 @@ mod tests {
             .insert("DFIntTaskSchedulerTargetFps".into(), serde_json::json!(144));
 
         let flags = cfg.effective_fflags();
-        assert_eq!(flags.get("FFlagDebugGraphicsPreferD3D11"), Some(&serde_json::json!(true)));
-        assert_eq!(flags.get("FFlagDebugGraphicsDisableVulkan"), Some(&serde_json::json!(true)));
-        assert_eq!(flags.get("DFIntTaskSchedulerTargetFps"), Some(&serde_json::json!(144)));
+        assert_eq!(
+            flags.get("FFlagDebugGraphicsPreferD3D11"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(
+            flags.get("FFlagDebugGraphicsDisableVulkan"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(
+            flags.get("DFIntTaskSchedulerTargetFps"),
+            Some(&serde_json::json!(144))
+        );
     }
 
     #[test]
@@ -342,7 +353,13 @@ mod tests {
         assert!(!AppConfig::default().has_legacy_channel_override());
 
         let saved = toml::to_string_pretty(&cfg).unwrap();
-        assert!(!saved.contains("channel"), "channel must not be persisted:\n{saved}");
-        assert!(!saved.contains("forced_version"), "forced_version must not be persisted:\n{saved}");
+        assert!(
+            !saved.contains("channel"),
+            "channel must not be persisted:\n{saved}"
+        );
+        assert!(
+            !saved.contains("forced_version"),
+            "forced_version must not be persisted:\n{saved}"
+        );
     }
 }

@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
-const CLIENT_VERSION_BASE: &str = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64";
+const CLIENT_VERSION_BASE: &str =
+    "https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64";
 const CDN_MIRRORS: &[&str] = &[
     "https://setup.rbxcdn.com",
     "https://roblox-setup.cachefly.net",
@@ -79,7 +80,9 @@ fn choose_build(
     match (latest, installed) {
         (Ok(info), _) => Ok((info.client_version_upload, info.version)),
         (Err(e), Some(build)) => {
-            tracing::warn!("Could not check for Studio updates ({e:#}); opening the installed build");
+            tracing::warn!(
+                "Could not check for Studio updates ({e:#}); opening the installed build"
+            );
             Ok(build)
         }
         (Err(e), None) => Err(e),
@@ -89,13 +92,20 @@ fn choose_build(
 /// Puts a completely extracted build in place, so an interrupted install never looks finished.
 fn activate_build(staging: &Path, version_dir: &Path) -> Result<()> {
     if !staging.join("RobloxStudioBeta.exe").exists() {
-        bail!("Installation finished but RobloxStudioBeta.exe was not found in {}", staging.display());
+        bail!(
+            "Installation finished but RobloxStudioBeta.exe was not found in {}",
+            staging.display()
+        );
     }
     if version_dir.exists() {
         fs::remove_dir_all(version_dir)?;
     }
-    fs::rename(staging, version_dir)
-        .with_context(|| format!("Could not move the new Studio build to {}", version_dir.display()))
+    fs::rename(staging, version_dir).with_context(|| {
+        format!(
+            "Could not move the new Studio build to {}",
+            version_dir.display()
+        )
+    })
 }
 
 /// Parses `<guid>-rbxPkgManifest.txt` (`v0` format).
@@ -151,7 +161,8 @@ pub fn scan_installer_package_dirs(bytes: &[u8]) -> Option<BTreeMap<String, Stri
             start = Some(i);
         } else if let Some(s) = start {
             if bytes[i] == 0 && i >= 2 && bytes[i - 1] == b'}' && bytes[i - 2] == b'"' {
-                if let Ok(raw_map) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes[s..i])
+                if let Ok(raw_map) =
+                    serde_json::from_slice::<BTreeMap<String, String>>(&bytes[s..i])
                 {
                     if raw_map.contains_key("RobloxStudio.zip")
                         && raw_map.keys().any(|k| k.ends_with(".zip"))
@@ -189,7 +200,10 @@ pub fn fallback_package_dirs() -> BTreeMap<String, String> {
         ("content-sky.zip", "content/sky"),
         ("content-sounds.zip", "content/sounds"),
         ("content-textures2.zip", "content/textures"),
-        ("content-studio_svg_textures.zip", "content/studio_svg_textures"),
+        (
+            "content-studio_svg_textures.zip",
+            "content/studio_svg_textures",
+        ),
         ("content-models.zip", "content/models"),
         ("content-qt_translations.zip", "content/qt_translations"),
         ("content-api-docs.zip", "content/api_docs"),
@@ -288,14 +302,20 @@ pub async fn download_verified(
 fn check_sha256(path: &Path, digest: Option<&str>) -> Result<()> {
     // Releases published before GitHub added asset digests have none to compare against.
     let Some(digest) = digest else {
-        tracing::warn!("No SHA256 digest published for {}; not verified", path.display());
+        tracing::warn!(
+            "No SHA256 digest published for {}; not verified",
+            path.display()
+        );
         return Ok(());
     };
     let mut hasher = sha2::Sha256::new();
     std::io::copy(&mut File::open(path)?, &mut hasher)?;
     let actual = format!("sha256:{:x}", hasher.finalize());
     if !actual.eq_ignore_ascii_case(digest) {
-        anyhow::bail!("SHA256 mismatch for {}: expected {digest}, got {actual}", path.display());
+        anyhow::bail!(
+            "SHA256 mismatch for {}: expected {digest}, got {actual}",
+            path.display()
+        );
     }
     Ok(())
 }
@@ -437,7 +457,14 @@ pub async fn ensure_studio_deployment(
     let installed = state
         .installed_guid
         .filter(|guid| !force_reinstall && paths.studio_exe(guid).exists())
-        .map(|guid| (guid, state.installed_version.unwrap_or_else(|| "installed".into())));
+        .map(|guid| {
+            (
+                guid,
+                state
+                    .installed_version
+                    .unwrap_or_else(|| "installed".into()),
+            )
+        });
     let (guid, version_str) = choose_build(fetch_latest_version(client).await, installed)?;
 
     let version_dir = paths.version_dir(&guid);
@@ -460,7 +487,9 @@ pub async fn ensure_studio_deployment(
         0.05,
     );
 
-    let manifest_path = paths.downloads_dir.join(format!("{guid}-rbxPkgManifest.txt"));
+    let manifest_path = paths
+        .downloads_dir
+        .join(format!("{guid}-rbxPkgManifest.txt"));
     download_from_mirrors(client, &guid, "rbxPkgManifest.txt", &manifest_path).await?;
     let manifest_raw = tokio::fs::read_to_string(&manifest_path).await?;
     let mut packages = parse_pkg_manifest(&manifest_raw)?;
@@ -587,7 +616,11 @@ pub async fn ensure_studio_deployment(
             .await??;
     }
 
-    emit("Configuring Studio", "Writing AppSettings.xml and Fast Flags...", 0.87);
+    emit(
+        "Configuring Studio",
+        "Writing AppSettings.xml and Fast Flags...",
+        0.87,
+    );
     write_app_settings(&staging_dir)?;
     write_fflags(&staging_dir, Some(&paths.appdata_dir), config)?;
     activate_build(&staging_dir, &version_dir)?;
@@ -629,7 +662,9 @@ pub fn write_fflags(
 
 /// Deletes packages of earlier Studio builds; each build leaves more than half a gigabyte behind.
 fn remove_old_downloads(downloads_dir: &Path, guid: &str, current: &HashSet<&str>) {
-    let Ok(entries) = fs::read_dir(downloads_dir) else { return };
+    let Ok(entries) = fs::read_dir(downloads_dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !name.starts_with(guid) && !current.contains(name.as_str()) {
@@ -659,8 +694,14 @@ mod tests {
     fn installed_studio_still_opens_when_the_version_server_is_down() {
         let down = || Err(anyhow::anyhow!("dns error"));
         let installed = Some(("version-a".to_string(), "0.1".to_string()));
-        assert_eq!(choose_build(down(), installed.clone()).unwrap(), installed.clone().unwrap());
-        assert!(choose_build(down(), None).unwrap_err().to_string().contains("dns error"));
+        assert_eq!(
+            choose_build(down(), installed.clone()).unwrap(),
+            installed.clone().unwrap()
+        );
+        assert!(choose_build(down(), None)
+            .unwrap_err()
+            .to_string()
+            .contains("dns error"));
 
         let live: ClientVersionResponse =
             serde_json::from_str(r#"{"version":"0.2","clientVersionUpload":"version-b"}"#).unwrap();
@@ -671,12 +712,19 @@ mod tests {
     fn old_downloads_are_removed_after_an_update() {
         let dir = std::env::temp_dir().join(format!("linblox-downloads-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        for name in ["aaa", "bbb", "version-new-rbxPkgManifest.txt", "version-old-rbxPkgManifest.txt"] {
+        for name in [
+            "aaa",
+            "bbb",
+            "version-new-rbxPkgManifest.txt",
+            "version-old-rbxPkgManifest.txt",
+        ] {
             fs::write(dir.join(name), "").unwrap();
         }
         remove_old_downloads(&dir, "version-new", &HashSet::from(["aaa"]));
-        let mut left: Vec<_> =
-            fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         left.sort();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(left, ["aaa", "version-new-rbxPkgManifest.txt"]);
@@ -699,7 +747,10 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
 
         assert!(incomplete.is_err());
-        assert_eq!(kept, "old", "a failed install must not damage the working one");
+        assert_eq!(
+            kept, "old",
+            "a failed install must not damage the working one"
+        );
         complete.unwrap();
         assert_eq!(replaced, "new");
         assert!(!staging_left);
@@ -728,12 +779,17 @@ mod tests {
     #[test]
     fn scans_embedded_installer_json() {
         let mut blob = vec![0x90, 0x00];
-        blob.extend_from_slice(br#"{"ApplicationConfig.zip":"ApplicationConfig\\","RobloxStudio.zip":""}"#);
+        blob.extend_from_slice(
+            br#"{"ApplicationConfig.zip":"ApplicationConfig\\","RobloxStudio.zip":""}"#,
+        );
         blob.push(0x00);
         blob.push(0xCC);
 
         let map = scan_installer_package_dirs(&blob).expect("should locate JSON");
-        assert_eq!(map.get("ApplicationConfig.zip").map(String::as_str), Some("ApplicationConfig"));
+        assert_eq!(
+            map.get("ApplicationConfig.zip").map(String::as_str),
+            Some("ApplicationConfig")
+        );
         assert_eq!(map.get("RobloxStudio.zip").map(String::as_str), Some(""));
     }
 

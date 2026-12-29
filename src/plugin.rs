@@ -1285,7 +1285,10 @@ mod tests {
 
         let copy = fs::read_to_string(local.join("Roblox/Plugins/LinbloxAI.rbxmx")).unwrap();
         assert!(copy.contains("http://localhost:44871"));
-        assert!(copy.contains(&token), "plugin must carry this install's token");
+        assert!(
+            copy.contains(&token),
+            "plugin must carry this install's token"
+        );
         assert_eq!(
             copy.matches("HttpService:RequestAsync(").count(),
             copy.matches("[\"X-Linblox-Token\"] = BRIDGE_TOKEN").count(),

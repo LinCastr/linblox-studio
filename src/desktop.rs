@@ -47,7 +47,10 @@ fn entry_needs_refresh(current: Option<&str>, exe: &Path) -> bool {
     if current == desktop_entry_contents(exe) {
         return false;
     }
-    let command = current.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap_or("");
+    let command = current
+        .lines()
+        .find_map(|l| l.strip_prefix("Exec="))
+        .unwrap_or("");
     let program = match command.strip_prefix('"') {
         Some(quoted) => quoted.split('"').next(),
         None => command.split_whitespace().next(),
@@ -169,18 +172,35 @@ mod tests {
     #[test]
     fn taskbar_groups_studio_under_the_icon() {
         let entry = desktop_entry_contents(Path::new("/opt/linblox-studio"));
-        assert!(entry.contains("StartupWMClass=robloxstudiobeta.exe\n"), "{entry}");
+        assert!(
+            entry.contains("StartupWMClass=robloxstudiobeta.exe\n"),
+            "{entry}"
+        );
         let packaged = include_str!("../packaging/linblox-studio.desktop");
-        assert!(packaged.contains("StartupWMClass=robloxstudiobeta.exe\n"), "{packaged}");
-        assert!(packaged.contains(concat!("X-AppImage-Version=", env!("CARGO_PKG_VERSION"))), "{packaged}");
+        assert!(
+            packaged.contains("StartupWMClass=robloxstudiobeta.exe\n"),
+            "{packaged}"
+        );
+        assert!(
+            packaged.contains(concat!("X-AppImage-Version=", env!("CARGO_PKG_VERSION"))),
+            "{packaged}"
+        );
     }
 
     #[test]
     fn icon_launches_studio_and_action_opens_launcher() {
         let entry = desktop_entry_contents(Path::new("/opt/My Apps/linblox-studio"));
-        let (main, action) = entry.split_once("[Desktop Action Manager]").unwrap_or((&entry, ""));
-        assert!(main.contains("Exec=\"/opt/My Apps/linblox-studio\" launch %u\n"), "{entry}");
+        let (main, action) = entry
+            .split_once("[Desktop Action Manager]")
+            .unwrap_or((&entry, ""));
+        assert!(
+            main.contains("Exec=\"/opt/My Apps/linblox-studio\" launch %u\n"),
+            "{entry}"
+        );
         assert!(main.contains("Actions=Manager;\n"), "{entry}");
-        assert!(action.contains("Exec=\"/opt/My Apps/linblox-studio\" gui\n"), "{entry}");
+        assert!(
+            action.contains("Exec=\"/opt/My Apps/linblox-studio\" gui\n"),
+            "{entry}"
+        );
     }
 }

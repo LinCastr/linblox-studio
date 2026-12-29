@@ -57,7 +57,10 @@ mod tests {
         for leaked in ["SECRET", "maria", "55512345", "example.com"] {
             assert!(!out.contains(leaked), "{leaked} leaked in:\n{out}");
         }
-        assert!(out.contains("https://apis.roblox.com/oauth/v1/authorize"), "{out}");
+        assert!(
+            out.contains("https://apis.roblox.com/oauth/v1/authorize"),
+            "{out}"
+        );
         assert!(out.contains("/.config"), "{out}");
     }
 
@@ -76,7 +79,11 @@ mod tests {
     #[test]
     fn log_tail_survives_invalid_and_split_characters() {
         let path = std::env::temp_dir().join(format!("linblox-tail-{}", std::process::id()));
-        std::fs::write(&path, [b"start \xff ".as_slice(), "é".repeat(10).as_bytes()].concat()).unwrap();
+        std::fs::write(
+            &path,
+            [b"start \xff ".as_slice(), "é".repeat(10).as_bytes()].concat(),
+        )
+        .unwrap();
         let tail = read_log_tail(&path, 5);
         let whole = read_log_tail(&path, 10_000);
         std::fs::remove_file(&path).unwrap();

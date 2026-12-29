@@ -63,7 +63,13 @@ pub async fn bootstrap_studio(
             on_progress.clone(),
         )
         .await?;
-        state.dxvk_version = Some(config.dxvk_version.trim().trim_start_matches('v').to_string());
+        state.dxvk_version = Some(
+            config
+                .dxvk_version
+                .trim()
+                .trim_start_matches('v')
+                .to_string(),
+        );
     } else {
         remove_local_dxvk_dlls(&version_dir);
         state.dxvk_version = None;
@@ -99,7 +105,9 @@ pub async fn bootstrap_and_launch(
     on_progress: Option<ProgressCallback>,
 ) -> Result<std::process::Child> {
     paths.ensure_dirs()?;
-    let is_auth = args.iter().any(|a| a.trim().starts_with("roblox-studio-auth:"));
+    let is_auth = args
+        .iter()
+        .any(|a| a.trim().starts_with("roblox-studio-auth:"));
     let state = InstallState::load(paths);
 
     // Fast-path: deliver browser OAuth token straight to the currently installed Studio instance

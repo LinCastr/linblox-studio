@@ -1,6 +1,4 @@
-use crate::rbxlx::{
-    GameBlueprint, HudLabelSpec, LightingSpec, ModelSpec, PartSpec, ScriptSpec,
-};
+use crate::rbxlx::{GameBlueprint, HudLabelSpec, LightingSpec, ModelSpec, PartSpec, ScriptSpec};
 use anyhow::{bail, Result};
 use std::path::Path;
 
@@ -27,7 +25,11 @@ impl PrefabKind {
 }
 
 /// Builds a modular `GameBlueprint` containing the requested 3D procedural prefab(s).
-pub fn build_prefab_blueprint(kind: PrefabKind, origin: [f32; 3], standalone_place: bool) -> GameBlueprint {
+pub fn build_prefab_blueprint(
+    kind: PrefabKind,
+    origin: [f32; 3],
+    standalone_place: bool,
+) -> GameBlueprint {
     let mut bp = if standalone_place {
         GameBlueprint {
             name: match kind {
@@ -83,7 +85,8 @@ pub fn build_prefab_blueprint(kind: PrefabKind, origin: [f32; 3], standalone_pla
             bp.models.push(build_hinge_vehicle_model(origin));
             bp.hud_labels.push(HudLabelSpec {
                 name: "VehicleHint".into(),
-                text: "Sit in CyberBuggy VehicleSeat & drive with WASD (HingeConstraint Motors)!".into(),
+                text: "Sit in CyberBuggy VehicleSeat & drive with WASD (HingeConstraint Motors)!"
+                    .into(),
                 position_scale: [0.02, 0.02],
                 size_offset: [520, 40],
                 bg_color: [20, 26, 36],
@@ -98,10 +101,15 @@ pub fn build_prefab_blueprint(kind: PrefabKind, origin: [f32; 3], standalone_pla
             merge_prefab_into_blueprint(&mut bp, inv);
         }
         PrefabKind::SandboxShowcase => {
-            bp.models
-                .push(build_hinge_vehicle_model([origin[0] - 18.0, origin[1], origin[2]]));
-            bp.models
-                .push(build_tween_door_model([origin[0] + 16.0, origin[1], origin[2] - 10.0], true));
+            bp.models.push(build_hinge_vehicle_model([
+                origin[0] - 18.0,
+                origin[1],
+                origin[2],
+            ]));
+            bp.models.push(build_tween_door_model(
+                [origin[0] + 16.0, origin[1], origin[2] - 10.0],
+                true,
+            ));
             let inv = build_custom_inventory_bundle([origin[0] + 16.0, origin[1], origin[2] + 6.0]);
             merge_prefab_into_blueprint(&mut bp, inv);
         }
@@ -152,15 +160,16 @@ pub fn merge_prefab_into_blueprint(target: &mut GameBlueprint, addition: GameBlu
 }
 
 /// Injects a prefab directly into a Linux project directory on disk and recompiles `<slug>.rbxlx`.
-pub fn inject_prefab_into_project_dir(project_dir: &Path, kind: PrefabKind) -> Result<std::path::PathBuf> {
+pub fn inject_prefab_into_project_dir(
+    project_dir: &Path,
+    kind: PrefabKind,
+) -> Result<std::path::PathBuf> {
     let (mut bp, _) = crate::rbxlx::rebuild_project_from_disk(project_dir)?;
     let offset_x = (bp.models.len() as f32) * 18.0;
     let addition = build_prefab_blueprint(kind, [offset_x, 0.0, -16.0], false);
     merge_prefab_into_blueprint(&mut bp, addition);
 
-    let parent = project_dir
-        .parent()
-        .unwrap_or_else(|| Path::new("."));
+    let parent = project_dir.parent().unwrap_or_else(|| Path::new("."));
     let saved = crate::rbxlx::write_project_to_disk(parent, &mut bp)?;
     Ok(saved.rbxlx_path)
 }

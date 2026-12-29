@@ -19,10 +19,7 @@ pub async fn watch_project_luau_dir(
 ) -> Result<()> {
     let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
     if fd < 0 {
-        bail!(
-            "inotify_init1 failed: {}",
-            std::io::Error::last_os_error()
-        );
+        bail!("inotify_init1 failed: {}", std::io::Error::last_os_error());
     }
     let owned_fd = unsafe { OwnedFd::from_raw_fd(fd) };
 
@@ -87,7 +84,8 @@ pub async fn watch_project_luau_dir(
             }
 
             let dir_clone = project_dir.clone();
-            match tokio::task::spawn_blocking(move || rebuild_project_from_disk(&dir_clone)).await? {
+            match tokio::task::spawn_blocking(move || rebuild_project_from_disk(&dir_clone)).await?
+            {
                 Ok((bp, rbxlx_path)) => {
                     *latest_blueprint.write().unwrap() = Some(bp);
                     let rev = revision.fetch_add(1, Ordering::SeqCst) + 1;
@@ -170,7 +168,10 @@ fn parse_inotify_luau_events(bytes: &[u8]) -> bool {
 
         if name_len > 0 && name_start < name_end {
             let raw_name = &bytes[name_start..name_end];
-            let nul_pos = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+            let nul_pos = raw_name
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(raw_name.len());
             let fname = String::from_utf8_lossy(&raw_name[..nul_pos]);
             if fname.ends_with(".luau")
                 || fname.ends_with(".lua")

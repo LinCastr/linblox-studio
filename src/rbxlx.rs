@@ -292,7 +292,14 @@ impl GameBlueprint {
             ));
         }
         for m in &self.shared_modules {
-            append_script_xml(&mut xml, "ModuleScript", &m.name, &m.source, &mut next_ref, 4);
+            append_script_xml(
+                &mut xml,
+                "ModuleScript",
+                &m.name,
+                &m.source,
+                &mut next_ref,
+                4,
+            );
         }
         xml.push_str("  </Item>\n");
 
@@ -401,7 +408,14 @@ impl GameBlueprint {
             next_ref()
         ));
         for c in &self.client_scripts {
-            append_script_xml(&mut xml, "LocalScript", &c.name, &c.source, &mut next_ref, 6);
+            append_script_xml(
+                &mut xml,
+                "LocalScript",
+                &c.name,
+                &c.source,
+                &mut next_ref,
+                6,
+            );
         }
         xml.push_str("    </Item>\n  </Item>\n");
 
@@ -425,8 +439,10 @@ fn append_part_xml<F: FnMut() -> String>(
         _ => 1,
     };
     let mat_token = material_to_token(&part.material);
-    let color_u32 =
-        0xFF00_0000u32 | ((part.color[0] as u32) << 16) | ((part.color[1] as u32) << 8) | (part.color[2] as u32);
+    let color_u32 = 0xFF00_0000u32
+        | ((part.color[0] as u32) << 16)
+        | ((part.color[1] as u32) << 8)
+        | (part.color[2] as u32);
     let rot = euler_deg_to_matrix(part.rotation_deg);
 
     xml.push_str(&format!(
@@ -644,7 +660,10 @@ pub struct SavedProject {
 
 /// Writes a full Linux-editable AI Roblox project (`linblox.project.json`, `src/{server,client,shared}/*.luau`,
 /// `AGENTS.md` for AI coding editors, and the compiled `<slug>.rbxlx` place file).
-pub fn write_project_to_disk(base_dir: &Path, blueprint: &mut GameBlueprint) -> Result<SavedProject> {
+pub fn write_project_to_disk(
+    base_dir: &Path,
+    blueprint: &mut GameBlueprint,
+) -> Result<SavedProject> {
     blueprint.sanitize();
     let slug = slugify(&blueprint.name);
     let project_dir = base_dir.join(&slug);
@@ -768,7 +787,13 @@ fn read_luau_dir(dir: &Path, suffix: &str) -> Result<Vec<ScriptSpec>> {
 fn safe_script_filename(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if cleaned.is_empty() {
         "Script".to_string()
@@ -787,7 +812,6 @@ mod tests {
         let xml = GameBlueprint::default().to_rbxlx_xml();
         assert!(xml.contains("<token name=\"Technology\">3</token>"));
     }
-
 
     #[test]
     fn generates_valid_rbxlx_xml_with_services_and_scripts() {

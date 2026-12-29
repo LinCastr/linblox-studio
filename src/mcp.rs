@@ -1,5 +1,8 @@
 use crate::bootstrap::bootstrap_and_launch;
-use crate::bridge::{load_or_create_bridge_token, run_bridge_server, BridgeState, BRIDGE_TOKEN_HEADER, PLAYTEST_POLL_TIMEOUT_SECS};
+use crate::bridge::{
+    load_or_create_bridge_token, run_bridge_server, BridgeState, BRIDGE_TOKEN_HEADER,
+    PLAYTEST_POLL_TIMEOUT_SECS,
+};
 use crate::config::AppConfig;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
@@ -60,7 +63,9 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
 
     let ctx = McpContext {
         http: reqwest::Client::builder()
-            .default_headers(std::iter::once((BRIDGE_TOKEN_HEADER.parse()?, token.parse()?)).collect())
+            .default_headers(
+                std::iter::once((BRIDGE_TOKEN_HEADER.parse()?, token.parse()?)).collect(),
+            )
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(30))
             .build()?,
@@ -136,11 +141,15 @@ pub fn auto_install_mcp_clients() -> Result<Vec<(String, PathBuf)>> {
         ("Cursor", home.join(".cursor").join("mcp.json")),
         (
             "Antigravity",
-            home.join(".gemini").join("antigravity").join("mcp_config.json"),
+            home.join(".gemini")
+                .join("antigravity")
+                .join("mcp_config.json"),
         ),
         (
             "Windsurf",
-            home.join(".codeium").join("windsurf").join("mcp_config.json"),
+            home.join(".codeium")
+                .join("windsurf")
+                .join("mcp_config.json"),
         ),
         ("Claude Code", home.join(".claude.json")),
     ];
@@ -227,7 +236,10 @@ async fn handle_mcp_request(ctx: &McpContext, id: Value, method: &str, params: &
                 .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
 
             match dispatch_tool_call(ctx, name, args).await {
                 Ok(data) => json!({
@@ -271,13 +283,12 @@ async fn dispatch_tool_call(
     args: Value,
 ) -> std::result::Result<Value, String> {
     match name {
-        "studio_status" => http_get_json(&ctx.http, &format!("{}/studio/status", ctx.base_url)).await,
+        "studio_status" => {
+            http_get_json(&ctx.http, &format!("{}/studio/status", ctx.base_url)).await
+        }
         "get_console_output" => {
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100);
-            let level = args
-                .get("level")
-                .and_then(|v| v.as_str())
-                .unwrap_or("all");
+            let level = args.get("level").and_then(|v| v.as_str()).unwrap_or("all");
             http_get_json(
                 &ctx.http,
                 &format!("{}/studio/logs?limit={limit}&level={level}", ctx.base_url),
@@ -304,25 +315,10 @@ async fn dispatch_tool_call(
         "studio_screenshot" => handle_studio_screenshot(ctx, &args).await,
         "playtest_control" => handle_playtest_control(ctx, &args).await,
         "export_all_scripts" => handle_export_all_scripts(ctx, &args).await,
-        "get_tree"
-        | "get_instance"
-        | "find_instances"
-        | "read_script"
-        | "write_script"
-        | "patch_script"
-        | "search_scripts"
-        | "create_instance"
-        | "set_properties"
-        | "clone_instance"
-        | "move_instance"
-        | "delete_instance"
-        | "set_lighting"
-        | "set_camera"
-        | "undo"
-        | "redo"
-        | "run_luau"
-        | "get_selection"
-        | "set_selection"
+        "get_tree" | "get_instance" | "find_instances" | "read_script" | "write_script"
+        | "patch_script" | "search_scripts" | "create_instance" | "set_properties"
+        | "clone_instance" | "move_instance" | "delete_instance" | "set_lighting"
+        | "set_camera" | "undo" | "redo" | "run_luau" | "get_selection" | "set_selection"
         | "insert_asset" => call_studio_rpc(ctx, name, args).await,
         _ => Err(format!("Unknown tool: {name}")),
     }
@@ -391,8 +387,14 @@ async fn handle_export_all_scripts(
     let mut written = Vec::new();
     let mut seen_paths = std::collections::HashSet::new();
     for item in scripts {
-        let raw_path = item.get("path").and_then(|v| v.as_str()).unwrap_or("Script");
-        let class_name = item.get("class_name").and_then(|v| v.as_str()).unwrap_or("Script");
+        let raw_path = item
+            .get("path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Script");
+        let class_name = item
+            .get("class_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Script");
         let source = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
         let ext = match class_name {
             "Script" => ".server.luau",
@@ -419,7 +421,8 @@ async fn handle_export_all_scripts(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
         }
-        fs::write(&target, source).map_err(|e| format!("Failed writing {}: {e}", target.display()))?;
+        fs::write(&target, source)
+            .map_err(|e| format!("Failed writing {}: {e}", target.display()))?;
         written.push(target.to_string_lossy().to_string());
     }
 
@@ -502,7 +505,9 @@ async fn run_capture(
 ) -> std::result::Result<(), String> {
     let tool = cmd.get_program().to_string_lossy().into_owned();
     // The MCP protocol owns stdin and stdout, so the tool must not share them.
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let mut cmd = tokio::process::Command::from(cmd);
     cmd.kill_on_drop(true);
 
@@ -568,7 +573,11 @@ async fn handle_playtest_control(
         .unwrap_or(0)
         .min(30);
     // Let the closing playtest's last poll end, or it could take the next command with it.
-    let wait_secs = if action == "stop" { wait_secs.max(PLAYTEST_POLL_TIMEOUT_SECS + 1) } else { wait_secs };
+    let wait_secs = if action == "stop" {
+        wait_secs.max(PLAYTEST_POLL_TIMEOUT_SECS + 1)
+    } else {
+        wait_secs
+    };
     if wait_secs > 0 {
         tokio::time::sleep(Duration::from_secs(wait_secs)).await;
     }
@@ -614,7 +623,10 @@ fn find_x11_studio_window() -> Option<String> {
 }
 
 fn find_hyprland_studio_window() -> Option<HyprWindow> {
-    let out = Command::new("hyprctl").args(["clients", "-j"]).output().ok()?;
+    let out = Command::new("hyprctl")
+        .args(["clients", "-j"])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -629,9 +641,9 @@ pub fn send_hyprland_shortcut(mods: &str, key: &str) -> Option<String> {
     } else {
         // Every step runs even if one fails, so Shift is never left pressed.
         let steps = key_presses(mods, key);
-        let ok = steps
-            .iter()
-            .map(|(mods, key, state)| dispatch_any(&key_state_dispatchers(mods, key, state, &window.address)));
+        let ok = steps.iter().map(|(mods, key, state)| {
+            dispatch_any(&key_state_dispatchers(mods, key, state, &window.address))
+        });
         ok.filter(|ok| *ok).count() == steps.len()
     };
     sent.then(|| format!("hyprctl ({})", window.title))
@@ -688,12 +700,21 @@ fn shortcut_dispatchers(mods: &str, key: &str, address: &str) -> [Vec<String>; 2
 /// Finds Studio by its program name only. Titles are not enough: a browser tab or chat about
 /// Roblox Studio would be photographed, or receive the playtest keys, instead.
 fn pick_studio_window(clients: &Value) -> Option<HyprWindow> {
-    let text = |c: &Value, key: &str| c.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let text = |c: &Value, key: &str| {
+        c.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
     // The largest match, so a small Studio dialog never wins over the main window.
     clients
         .as_array()?
         .iter()
-        .filter(|c| text(c, "class").to_ascii_lowercase().contains(STUDIO_WINDOW_CLASS))
+        .filter(|c| {
+            text(c, "class")
+                .to_ascii_lowercase()
+                .contains(STUDIO_WINDOW_CLASS)
+        })
         .max_by_key(|c| {
             let size = c.get("size").and_then(|v| v.as_array());
             size.map(|s| s.iter().filter_map(|v| v.as_i64()).product::<i64>())
@@ -1092,8 +1113,14 @@ mod tests {
     fn a_playtest_is_reported_even_if_the_edit_session_answers_first() {
         let edit = json!({ "is_edit": true, "is_running": false });
         let server = json!({ "is_edit": false, "is_running": true });
-        assert_eq!(playtest_status(vec![edit.clone(), server.clone()]), Some(server));
-        assert_eq!(playtest_status(vec![edit.clone(), edit.clone()]), Some(edit));
+        assert_eq!(
+            playtest_status(vec![edit.clone(), server.clone()]),
+            Some(server)
+        );
+        assert_eq!(
+            playtest_status(vec![edit.clone(), edit.clone()]),
+            Some(edit)
+        );
         assert_eq!(playtest_status(vec![]), None);
     }
 
@@ -1101,15 +1128,14 @@ mod tests {
     fn playtest_keys_support_both_hyprland_syntaxes() {
         let [classic, lua] = shortcut_dispatchers("SHIFT", "F5", "0xabc");
         assert_eq!(classic, ["sendshortcut", "SHIFT,F5,address:0xabc"]);
-        let expected = r#"hl.dsp.send_shortcut({ mods = "SHIFT", key = "F5", window = "address:0xabc" })"#;
+        let expected =
+            r#"hl.dsp.send_shortcut({ mods = "SHIFT", key = "F5", window = "address:0xabc" })"#;
         assert_eq!(lua, [expected]);
     }
 
     #[test]
     fn other_apps_mentioning_roblox_studio_are_never_picked() {
-        let window = |class: &str, title: &str, side: u64| {
-            json!({ "class": class, "title": title, "address": title, "stableId": "1", "size": [side, side] })
-        };
+        let window = |class: &str, title: &str, side: u64| json!({ "class": class, "title": title, "address": title, "stableId": "1", "size": [side, side] });
         let browser = window("firefox", "Roblox Studio help - Firefox", 2000);
         let studio = window("robloxstudiobeta.exe", "game.rbxl - Roblox Studio", 1000);
         let dialog = window("robloxstudiobeta.exe", "Migration", 300);
@@ -1139,12 +1165,20 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1200)).await;
         let kept_running = late.exists();
 
-        let ok = run_capture(shell("printf png > \"$1\"", &out), &out, Duration::from_secs(5)).await;
+        let ok = run_capture(
+            shell("printf png > \"$1\"", &out),
+            &out,
+            Duration::from_secs(5),
+        )
+        .await;
         let missing = run_capture(Command::new("linblox-no-such-tool"), &out, limit).await;
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(elapsed < Duration::from_millis(900), "waited {elapsed:?}");
-        assert!(err.contains("sh") && err.contains("did not answer"), "{err}");
+        assert!(
+            err.contains("sh") && err.contains("did not answer"),
+            "{err}"
+        );
         assert!(!partial_left, "a partial image must not stay behind");
         assert!(!kept_running, "the stuck tool must be killed");
         assert_eq!(ok, Ok(()));

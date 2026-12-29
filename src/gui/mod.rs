@@ -3,7 +3,9 @@ use crate::bootstrap::{bootstrap_and_launch, bootstrap_studio, build_http_client
 use crate::bridge::{load_or_create_bridge_token, run_bridge_server, BridgeState};
 use crate::cdn::{fetch_latest_version, write_fflags, ProgressCallback, ProgressEvent};
 use crate::config::{AiProvider, AppConfig, InstallState, Renderer, WineSource};
-use crate::desktop::{ensure_desktop_integration, install_desktop_integration, is_desktop_registered};
+use crate::desktop::{
+    ensure_desktop_integration, install_desktop_integration, is_desktop_registered,
+};
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
 use crate::logs::{read_log_tail, redact};
 use crate::mcp::send_hyprland_shortcut;
@@ -42,7 +44,11 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     let initial_cfg = AppConfig::load(&paths).unwrap_or_default();
     let gpus = detect_gpus();
     let bridge_port = initial_cfg.ai.bridge_port;
-    let bridge_state = BridgeState::new(initial_cfg.ai.clone(), None, &load_or_create_bridge_token(&paths)?);
+    let bridge_state = BridgeState::new(
+        initial_cfg.ai.clone(),
+        None,
+        &load_or_create_bridge_token(&paths)?,
+    );
 
     let shared = Arc::new(SharedGuiState {
         config: Mutex::new(initial_cfg.clone()),
@@ -76,7 +82,10 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
 
     if initial_cfg.ai.auto_install_plugin {
         if let Err(e) = install_studio_ai_plugin(&paths, bridge_port) {
-            append_log(&ui, &format!("Warning: failed to install Studio AI plugin: {e:#}"));
+            append_log(
+                &ui,
+                &format!("Warning: failed to install Studio AI plugin: {e:#}"),
+            );
         }
     }
 
@@ -109,7 +118,8 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
         trigger_update_check(ui.as_weak(), &rt, &shared, true);
     }
 
-    ui.run().map_err(|e| anyhow::anyhow!("Slint event loop error: {e}"))?;
+    ui.run()
+        .map_err(|e| anyhow::anyhow!("Slint event loop error: {e}"))?;
     Ok(())
 }
 
@@ -270,7 +280,8 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                 {
                     Ok(res) if res.ok => {
                         let mut flat = Vec::new();
-                        if let Some(services) = res.data.get("services").and_then(|v| v.as_array()) {
+                        if let Some(services) = res.data.get("services").and_then(|v| v.as_array())
+                        {
                             for svc in services {
                                 flatten_tree_json(svc, 0, &filter, &mut flat);
                             }
@@ -321,7 +332,10 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        let src = data.get("source").and_then(|v| v.as_str()).map(String::from);
+                        let src = data
+                            .get("source")
+                            .and_then(|v| v.as_str())
+                            .map(String::from);
                         let is_script = src.is_some();
                         let mut props = Vec::new();
                         if let Some(map) = data.get("properties").and_then(|v| v.as_object()) {
@@ -406,8 +420,8 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             if path.is_empty() || key.is_empty() {
                 return;
             }
-            let parsed_val: serde_json::Value =
-                serde_json::from_str(&raw_val).unwrap_or_else(|_| serde_json::Value::String(raw_val));
+            let parsed_val: serde_json::Value = serde_json::from_str(&raw_val)
+                .unwrap_or_else(|_| serde_json::Value::String(raw_val));
             let mut props = serde_json::Map::new();
             props.insert(key.clone(), parsed_val);
 
@@ -479,7 +493,11 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                     serde_json::json!({ "class_name": cls_s, "name": name, "parent": parent })
                 };
                 match bridge
-                    .execute_studio_rpc("create_instance".into(), params, std::time::Duration::from_secs(10))
+                    .execute_studio_rpc(
+                        "create_instance".into(),
+                        params,
+                        std::time::Duration::from_secs(10),
+                    )
                     .await
                 {
                     Ok(res) if res.ok => update_ui(&ui_weak, move |w| {
@@ -575,7 +593,11 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
                                     .join("\n")
                             })
                             .unwrap_or_default();
-                        let ret = res.data.get("returned").map(|v| v.to_string()).unwrap_or_default();
+                        let ret = res
+                            .data
+                            .get("returned")
+                            .map(|v| v.to_string())
+                            .unwrap_or_default();
                         update_ui(&ui_weak, move |w| {
                             let mut cur = w.get_ws_output_logs().to_string();
                             if !cur.is_empty() {
@@ -642,7 +664,11 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             let bridge = shared.bridge.clone();
             rt.spawn(async move {
                 let _ = bridge
-                    .execute_studio_rpc("undo".into(), serde_json::json!({}), std::time::Duration::from_secs(8))
+                    .execute_studio_rpc(
+                        "undo".into(),
+                        serde_json::json!({}),
+                        std::time::Duration::from_secs(8),
+                    )
                     .await;
                 update_ui(&ui_weak, |w| w.invoke_ws_refresh_tree());
             });
@@ -657,7 +683,11 @@ fn wire_workspace_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shar
             let bridge = shared.bridge.clone();
             rt.spawn(async move {
                 let _ = bridge
-                    .execute_studio_rpc("redo".into(), serde_json::json!({}), std::time::Duration::from_secs(8))
+                    .execute_studio_rpc(
+                        "redo".into(),
+                        serde_json::json!({}),
+                        std::time::Duration::from_secs(8),
+                    )
                     .await;
                 update_ui(&ui_weak, |w| w.invoke_ws_refresh_tree());
             });
@@ -689,7 +719,10 @@ fn flatten_tree_json(
     out: &mut Vec<TreeNodeItem>,
 ) {
     let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let class_name = node.get("class_name").and_then(|v| v.as_str()).unwrap_or("");
+    let class_name = node
+        .get("class_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let path = node.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let is_script = matches!(class_name, "Script" | "LocalScript" | "ModuleScript");
 
@@ -750,7 +783,11 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
             let Some(w) = ui_weak.upgrade() else { return };
             let prompt = w.get_ai_prompt().to_string();
             if prompt.trim().len() < 3 {
-                show_toast(&w, "Enter a short description of the game you want to generate.", true);
+                show_toast(
+                    &w,
+                    "Enter a short description of the game you want to generate.",
+                    true,
+                );
                 return;
             }
             save_ai_settings_from_ui(&w, &shared);
@@ -800,9 +837,13 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                 );
                             }
                         }
-                        Err(e) => finish_task_error(&ui_weak, "Project save failed", &format!("{e:#}")),
+                        Err(e) => {
+                            finish_task_error(&ui_weak, "Project save failed", &format!("{e:#}"))
+                        }
                     },
-                    Err(e) => finish_task_error(&ui_weak, "AI generation failed", &format!("{e:#}")),
+                    Err(e) => {
+                        finish_task_error(&ui_weak, "AI generation failed", &format!("{e:#}"))
+                    }
                 }
             });
         });
@@ -831,8 +872,15 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                 let name = bp.name.clone();
                                 update_ui(&ui_weak, move |w| {
                                     refresh_local_projects(&w, &proj_dir_ui);
-                                    append_log(&w, &format!("Created prefab project '{name}' -> {rbxlx_str}"));
-                                    show_toast(&w, &format!("Created prefab '{name}', launching Studio..."), false);
+                                    append_log(
+                                        &w,
+                                        &format!("Created prefab project '{name}' -> {rbxlx_str}"),
+                                    );
+                                    show_toast(
+                                        &w,
+                                        &format!("Created prefab '{name}', launching Studio..."),
+                                        false,
+                                    );
                                 });
                                 run_studio_task(
                                     ui_weak,
@@ -842,7 +890,9 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                                     vec![saved.rbxlx_path.to_string_lossy().to_string()],
                                 );
                             }
-                            Err(e) => finish_task_error(&ui_weak, "Prefab failed", &format!("{e:#}")),
+                            Err(e) => {
+                                finish_task_error(&ui_weak, "Prefab failed", &format!("{e:#}"))
+                            }
                         }
                     }
                     Err(e) => finish_task_error(&ui_weak, "Unknown prefab", &format!("{e:#}")),
@@ -937,7 +987,11 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
             if copy_text_to_clipboard(&redact(&w.get_logs_text())) {
                 show_toast(&w, "Logs copied to clipboard!", false);
             } else {
-                show_toast(&w, "Clipboard tool not found (install wl-clipboard or xclip).", true);
+                show_toast(
+                    &w,
+                    "Clipboard tool not found (install wl-clipboard or xclip).",
+                    true,
+                );
             }
         });
     }
@@ -954,7 +1008,11 @@ fn wire_ai_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiSt
                         show_toast(&w, "MCP config JSON copied to clipboard!", false);
                     } else {
                         append_log(&w, &format!("MCP config JSON:\n{snippet}"));
-                        show_toast(&w, "Clipboard tool not found — printed JSON in Logs tab.", true);
+                        show_toast(
+                            &w,
+                            "Clipboard tool not found — printed JSON in Logs tab.",
+                            true,
+                        );
                     }
                 }
                 Err(e) => show_toast(&w, &format!("Failed to build MCP config: {e:#}"), true),
@@ -1194,10 +1252,20 @@ fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shared
                             w.set_update_available(false);
                             w.set_update_status(format!("Updated to {tag} — restart app").into());
                             w.set_progress_stage("Updated".into());
-                            w.set_progress_detail(format!("Installed {tag} to {path_s}. Restart Linblox Studio.").into());
+                            w.set_progress_detail(
+                                format!("Installed {tag} to {path_s}. Restart Linblox Studio.")
+                                    .into(),
+                            );
                             w.set_progress_value(1.0);
-                            append_log(&w, &format!("Self-updated {path_s} to {tag}. Restart to apply."));
-                            show_toast(&w, &format!("Updated to {tag}! Restart Linblox Studio to apply."), false);
+                            append_log(
+                                &w,
+                                &format!("Self-updated {path_s} to {tag}. Restart to apply."),
+                            );
+                            show_toast(
+                                &w,
+                                &format!("Updated to {tag}! Restart Linblox Studio to apply."),
+                                false,
+                            );
                         });
                     }
                     Err(e) => finish_task_error(&ui_weak, "App update failed", &format!("{e:#}")),
@@ -1276,7 +1344,14 @@ fn run_studio_task(
 ) {
     update_ui(&ui_weak, move |w| {
         w.set_busy(true);
-        w.set_progress_stage(if launch { "Launching Studio" } else { "Installing Studio" }.into());
+        w.set_progress_stage(
+            if launch {
+                "Launching Studio"
+            } else {
+                "Installing Studio"
+            }
+            .into(),
+        );
         w.set_progress_detail("Preparing Wine prefix, DXVK, and Roblox Studio...".into());
         w.set_progress_value(0.05);
     });
@@ -1297,7 +1372,12 @@ fn run_studio_task(
         } else {
             bootstrap_studio(&paths, &cfg, false, Some(cb))
                 .await
-                .map(|out| format!("Roblox Studio {} ({}) installed and ready.", out.version, out.guid))
+                .map(|out| {
+                    format!(
+                        "Roblox Studio {} ({}) installed and ready.",
+                        out.version, out.guid
+                    )
+                })
         };
 
         match res {
@@ -1315,7 +1395,11 @@ fn run_studio_task(
             }
             Err(e) => finish_task_error(
                 &ui_weak,
-                if launch { "Launch failed" } else { "Install failed" },
+                if launch {
+                    "Launch failed"
+                } else {
+                    "Install failed"
+                },
                 &format!("{e:#}"),
             ),
         }
@@ -1379,14 +1463,21 @@ fn trigger_update_check(
                     w.set_update_latest_tag(tag.clone().into());
                     if available {
                         w.set_update_status(format!("New version available: {tag}").into());
-                        append_log(&w, &format!("Linblox Studio update available: v{current} -> {tag}"));
+                        append_log(
+                            &w,
+                            &format!("Linblox Studio update available: v{current} -> {tag}"),
+                        );
                         if !silent {
                             show_toast(&w, &format!("Update {tag} is available!"), false);
                         }
                     } else {
                         w.set_update_status(format!("Up to date (v{current})").into());
                         if !silent {
-                            show_toast(&w, &format!("Linblox Studio v{current} is up to date."), false);
+                            show_toast(
+                                &w,
+                                &format!("Linblox Studio v{current} is up to date."),
+                                false,
+                            );
                         }
                     }
                 });
@@ -1469,19 +1560,17 @@ fn refresh_local_projects(ui: &AppWindow, projects_dir: &Path) {
         dirs_list.sort();
 
         for dir in dirs_list {
-            let rbxlx = fs::read_dir(&dir)
-                .ok()
-                .and_then(|mut it| {
-                    it.find_map(|e| {
-                        let p = e.ok()?.path();
-                        let ext = p.extension()?.to_str()?;
-                        if ext.eq_ignore_ascii_case("rbxlx") || ext.eq_ignore_ascii_case("rbxl") {
-                            Some(p)
-                        } else {
-                            None
-                        }
-                    })
-                });
+            let rbxlx = fs::read_dir(&dir).ok().and_then(|mut it| {
+                it.find_map(|e| {
+                    let p = e.ok()?.path();
+                    let ext = p.extension()?.to_str()?;
+                    if ext.eq_ignore_ascii_case("rbxlx") || ext.eq_ignore_ascii_case("rbxl") {
+                        Some(p)
+                    } else {
+                        None
+                    }
+                })
+            });
             if let Some(rbxlx_path) = rbxlx {
                 let name = dir
                     .file_name()

@@ -122,7 +122,9 @@ fn describe(error: &anyhow::Error) -> String {
         .filter_map(|cause| cause.downcast_ref::<reqwest::Error>())
         .any(|e| e.is_connect() || e.is_timeout());
     if offline {
-        return format!("Could not connect. Check your internet connection and try again.\n\nDetails: {error}");
+        return format!(
+            "Could not connect. Check your internet connection and try again.\n\nDetails: {error}"
+        );
     }
     format!("{error:#}")
 }
@@ -135,8 +137,14 @@ mod tests {
     async fn connection_errors_are_explained_in_plain_words() {
         let failed = reqwest::get("http://127.0.0.1:1/").await.unwrap_err();
         let text = describe(&anyhow::Error::from(failed).context("Failed to reach Roblox"));
-        assert!(text.starts_with("Could not connect. Check your internet"), "{text}");
+        assert!(
+            text.starts_with("Could not connect. Check your internet"),
+            "{text}"
+        );
         assert!(text.contains("Failed to reach Roblox"), "{text}");
-        assert_eq!(describe(&anyhow!("disk full").context("Extracting")), "Extracting: disk full");
+        assert_eq!(
+            describe(&anyhow!("disk full").context("Extracting")),
+            "Extracting: disk full"
+        );
     }
 }

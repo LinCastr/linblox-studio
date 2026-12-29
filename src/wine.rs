@@ -133,7 +133,9 @@ pub async fn resolve_wine_bins(
                 Ok(resp) => match resp.error_for_status() {
                     Ok(ok_resp) => ok_resp.json().await?,
                     Err(e) => {
-                        tracing::warn!("Kombucha release fetch failed ({e}); falling back to system Wine");
+                        tracing::warn!(
+                            "Kombucha release fetch failed ({e}); falling back to system Wine"
+                        );
                         return Ok((WineBins::from_system()?, None));
                     }
                 },
@@ -236,7 +238,10 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
     env.insert("WINEDLLOVERRIDES".to_string(), merged_overrides);
 
     if config.debug_logs {
-        env.insert("WINEDEBUG".to_string(), "warn+all,warn+debugstr".to_string());
+        env.insert(
+            "WINEDEBUG".to_string(),
+            "warn+all,warn+debugstr".to_string(),
+        );
     } else {
         env.insert(
             "WINEDEBUG".to_string(),
@@ -551,27 +556,14 @@ async fn reg_add(
     run_wine_tool(
         &bins.wine,
         &[
-            "reg",
-            "add",
-            key,
-            "/v",
-            value_name,
-            "/t",
-            reg_type,
-            "/d",
-            data,
-            "/f",
+            "reg", "add", key, "/v", value_name, "/t", reg_type, "/d", data, "/f",
         ],
         env,
     )
     .await
 }
 
-async fn run_wine_tool(
-    bin: &Path,
-    args: &[&str],
-    env: &BTreeMap<String, String>,
-) -> Result<()> {
+async fn run_wine_tool(bin: &Path, args: &[&str], env: &BTreeMap<String, String>) -> Result<()> {
     let status = tokio::process::Command::new(bin)
         .args(args)
         .envs(env)
@@ -807,7 +799,8 @@ async fn apply_studio_registry_fixes(bins: &WineBins, env: &BTreeMap<String, Str
         "\"vcruntime140_1\"=\"native,builtin\"\r\n"
     );
 
-    let tmp_reg = std::env::temp_dir().join(format!("linblox_overrides_{}.reg", std::process::id()));
+    let tmp_reg =
+        std::env::temp_dir().join(format!("linblox_overrides_{}.reg", std::process::id()));
     if fs::write(&tmp_reg, REG_CONTENT).is_ok() {
         let win_reg_path = linux_to_wine_path(&tmp_reg);
         let _ = run_wine_tool(&bins.wine, &["regedit", "/S", &win_reg_path], env).await;

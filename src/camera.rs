@@ -46,18 +46,31 @@ fn watch() -> Result<(), Box<dyn std::error::Error>> {
     let mut drag = Drag::default();
     let mut checked = Instant::now();
     loop {
-        let event = if drag == Drag::Turning { conn.poll_for_event()? } else { Some(conn.wait_for_event()?) };
+        let event = if drag == Drag::Turning {
+            conn.poll_for_event()?
+        } else {
+            Some(conn.wait_for_event()?)
+        };
         let input = match event {
             Some(Event::XinputRawButtonPress(e)) if e.detail == RIGHT_BUTTON => {
                 checked = Instant::now();
-                Input::RightPress { over_studio: pointer_is_over_studio(&conn, root)? }
+                Input::RightPress {
+                    over_studio: pointer_is_over_studio(&conn, root)?,
+                }
             }
-            Some(Event::XinputRawButtonRelease(e)) if e.detail == RIGHT_BUTTON => Input::RightRelease,
+            Some(Event::XinputRawButtonRelease(e)) if e.detail == RIGHT_BUTTON => {
+                Input::RightRelease
+            }
             Some(Event::XinputRawMotion(_)) => Input::Motion,
             Some(_) => continue,
             None if checked.elapsed() >= HELD_CHECK => {
                 checked = Instant::now();
-                if conn.query_pointer(root)?.reply()?.mask.contains(KeyButMask::BUTTON3) {
+                if conn
+                    .query_pointer(root)?
+                    .reply()?
+                    .mask
+                    .contains(KeyButMask::BUTTON3)
+                {
                     continue;
                 }
                 Input::RightRelease
@@ -86,7 +99,10 @@ fn listen(conn: &RustConnection, root: Window, motion: bool) -> Result<(), Reply
     if motion {
         mask |= XIEventMask::RAW_MOTION;
     }
-    let events = EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![mask] };
+    let events = EventMask {
+        deviceid: Device::ALL_MASTER.into(),
+        mask: vec![mask],
+    };
     conn.xinput_xi_select_events(root, &[events])?.check()
 }
 
@@ -94,13 +110,21 @@ fn listen(conn: &RustConnection, root: Window, motion: bool) -> Result<(), Reply
 fn pointer_is_over_studio(conn: &RustConnection, root: Window) -> Result<bool, ReplyError> {
     let mut window = conn.query_pointer(root)?.reply()?.child;
     while window != x11rb::NONE {
-        let class = conn.get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)?;
+        let class =
+            conn.get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)?;
         // The window can close at any moment.
-        let Ok(class) = class.reply() else { return Ok(false) };
-        if String::from_utf8_lossy(&class.value).to_ascii_lowercase().contains(STUDIO_WINDOW_CLASS) {
+        let Ok(class) = class.reply() else {
+            return Ok(false);
+        };
+        if String::from_utf8_lossy(&class.value)
+            .to_ascii_lowercase()
+            .contains(STUDIO_WINDOW_CLASS)
+        {
             return Ok(true);
         }
-        let Ok(pointer) = conn.query_pointer(window)?.reply() else { return Ok(false) };
+        let Ok(pointer) = conn.query_pointer(window)?.reply() else {
+            return Ok(false);
+        };
         window = pointer.child;
     }
     Ok(false)
@@ -149,7 +173,10 @@ mod tests {
 
     fn cursor_changes(inputs: &[Input]) -> Vec<Cursor> {
         let mut drag = Drag::default();
-        inputs.iter().filter_map(|input| drag.next(*input)).collect()
+        inputs
+            .iter()
+            .filter_map(|input| drag.next(*input))
+            .collect()
     }
 
     const PRESS: Input = Input::RightPress { over_studio: true };
@@ -158,23 +185,36 @@ mod tests {
     fn turning_the_camera_hides_the_cursor_until_the_button_is_released() {
         let drag = [PRESS, Input::Motion, Input::Motion, Input::RightRelease];
         assert_eq!(cursor_changes(&drag), [Cursor::Hide, Cursor::Show]);
-        assert_eq!(cursor_changes(&[drag, drag].concat()).len(), 4, "every drag works the same");
+        assert_eq!(
+            cursor_changes(&[drag, drag].concat()).len(),
+            4,
+            "every drag works the same"
+        );
     }
 
     #[test]
     fn a_plain_right_click_never_hides_the_cursor() {
-        assert_eq!(cursor_changes(&[PRESS, Input::RightRelease, Input::Motion]), []);
+        assert_eq!(
+            cursor_changes(&[PRESS, Input::RightRelease, Input::Motion]),
+            []
+        );
     }
 
     #[test]
     fn other_apps_keep_their_cursor() {
         let press = Input::RightPress { over_studio: false };
-        assert_eq!(cursor_changes(&[press, Input::Motion, Input::RightRelease]), []);
+        assert_eq!(
+            cursor_changes(&[press, Input::Motion, Input::RightRelease]),
+            []
+        );
     }
 
     #[test]
     fn a_lost_release_never_leaves_the_cursor_hidden() {
         let elsewhere = Input::RightPress { over_studio: false };
-        assert_eq!(cursor_changes(&[PRESS, Input::Motion, elsewhere]), [Cursor::Hide, Cursor::Show]);
+        assert_eq!(
+            cursor_changes(&[PRESS, Input::Motion, elsewhere]),
+            [Cursor::Hide, Cursor::Show]
+        );
     }
 }

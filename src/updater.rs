@@ -96,11 +96,7 @@ pub async fn check_for_updates() -> Result<UpdateInfo> {
         .await
         .context("Failed to parse GitHub release JSON")?;
 
-    let latest_version = release
-        .tag_name
-        .trim()
-        .trim_start_matches('v')
-        .to_string();
+    let latest_version = release.tag_name.trim().trim_start_matches('v').to_string();
     let is_appimage = is_running_as_appimage();
 
     // Prefer matching packaging format (AppImage vs native tarball), falling back to the other if needed.
@@ -150,9 +146,12 @@ pub async fn perform_self_update(
     on_progress: Option<ProgressCallback>,
 ) -> Result<PathBuf> {
     let target_path = self_executable_path()?;
-    let target_dir = target_path
-        .parent()
-        .ok_or_else(|| anyhow!("Cannot determine parent directory of {}", target_path.display()))?;
+    let target_dir = target_path.parent().ok_or_else(|| {
+        anyhow!(
+            "Cannot determine parent directory of {}",
+            target_path.display()
+        )
+    })?;
 
     let client = build_update_client()?;
 
@@ -160,7 +159,12 @@ pub async fn perform_self_update(
         .checksums_url
         .as_ref()
         .context("Release has no SHA256SUMS; refusing to install an unverified binary")?;
-    report(&on_progress, "Checking checksum", "Fetching SHA256SUMS...", 0.05);
+    report(
+        &on_progress,
+        "Checking checksum",
+        "Fetching SHA256SUMS...",
+        0.05,
+    );
     let checksums = client
         .get(cs_url)
         .send()
@@ -192,8 +196,12 @@ pub async fn perform_self_update(
     let total_bytes = resp.content_length().unwrap_or(0);
     let tmp_download = target_dir.join(format!(".linblox-update-{}.tmp", std::process::id()));
 
-    let mut file = fs::File::create(&tmp_download)
-        .with_context(|| format!("Cannot write update temp file in {} (check permissions)", target_dir.display()))?;
+    let mut file = fs::File::create(&tmp_download).with_context(|| {
+        format!(
+            "Cannot write update temp file in {} (check permissions)",
+            target_dir.display()
+        )
+    })?;
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut stream = resp.bytes_stream();
@@ -232,7 +240,12 @@ pub async fn perform_self_update(
         );
     }
 
-    report(&on_progress, "Installing update", "Replacing executable...", 0.9);
+    report(
+        &on_progress,
+        "Installing update",
+        "Replacing executable...",
+        0.9,
+    );
 
     let staged_binary = if info.asset_name.ends_with(".tar.gz") {
         let extracted = target_dir.join(format!(".linblox-bin-{}.tmp", std::process::id()));
@@ -254,7 +267,10 @@ pub async fn perform_self_update(
     report(
         &on_progress,
         "Update complete",
-        &format!("Updated to {}! Restart Linblox Studio to use the new version.", info.tag_name),
+        &format!(
+            "Updated to {}! Restart Linblox Studio to use the new version.",
+            info.tag_name
+        ),
         1.0,
     );
 
@@ -292,7 +308,10 @@ fn report(cb: &Option<ProgressCallback>, stage: &str, detail: &str, fraction: f6
 /// Decides whether to tell the user about `tag`, remembering the answer in `marker`.
 pub fn should_announce(marker: &Path, tag: &str, repeat_after: Duration) -> bool {
     let seen = fs::read_to_string(marker).is_ok_and(|t| t == tag);
-    let age = fs::metadata(marker).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    let age = fs::metadata(marker)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok());
     if seen && age.is_some_and(|age| age < repeat_after) {
         return false;
     }
@@ -343,7 +362,10 @@ mod tests {
         let next_day = should_announce(&marker, "v1.0.0", Duration::ZERO);
         let newer = should_announce(&marker, "v1.1.0", day);
         let _ = fs::remove_file(&marker);
-        assert_eq!([first, same_day, next_day, newer], [true, false, true, true]);
+        assert_eq!(
+            [first, same_day, next_day, newer],
+            [true, false, true, true]
+        );
     }
 
     #[test]
