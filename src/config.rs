@@ -235,7 +235,7 @@ impl AppConfig {
         if self.unlock_fps {
             out.insert(
                 "DFIntTaskSchedulerTargetFps".to_string(),
-                serde_json::json!(240),
+                serde_json::json!(fps_target(crate::display::fastest_refresh_rate())),
             );
         }
 
@@ -245,6 +245,12 @@ impl AppConfig {
 
         out
     }
+}
+
+/// More pictures than the fastest monitor shows only cost power and heat. Below 120, though, a picture
+/// that is a little late is missed altogether, which measured worse than the extra work.
+fn fps_target(refresh_rate: Option<u32>) -> u32 {
+    refresh_rate.map_or(240, |rate| rate.clamp(120, 240))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -278,6 +284,14 @@ impl InstallState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_draws_as_many_pictures_as_the_monitor_shows() {
+        assert_eq!(fps_target(Some(144)), 144);
+        assert_eq!(fps_target(Some(60)), 120);
+        assert_eq!(fps_target(Some(500)), 240);
+        assert_eq!(fps_target(None), 240);
+    }
 
     #[test]
     fn system_wine_saved_by_older_releases_is_replaced_once() {

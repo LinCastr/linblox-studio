@@ -264,10 +264,11 @@ pub fn build_wine_env(paths: &AppPaths, config: &AppConfig) -> BTreeMap<String, 
                 paths.dxvk_cache_dir.to_string_lossy().to_string(),
             );
             env.insert("DXVK_LOG_PATH".to_string(), "none".to_string());
-            // Expose true NVIDIA PCI VendorId (0x10de) and enable VSync to prevent XWayland/Qt5 swapchain flicker.
+            // Show Studio the real NVIDIA card. Don't force vertical sync here: it held Studio at 58 FPS
+            // with uneven frames, and Wayland compositors already prevent tearing.
             env.insert(
                 "DXVK_CONFIG".to_string(),
-                "dxgi.hideNvidiaGpu = False; dxgi.syncInterval = 1".to_string(),
+                "dxgi.hideNvidiaGpu = False".to_string(),
             );
             if !config.debug_logs {
                 env.insert("DXVK_LOG_LEVEL".to_string(), "warn".to_string());

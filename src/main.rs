@@ -6,6 +6,7 @@ mod cdn;
 mod config;
 mod desktop;
 mod diagnostics;
+mod display;
 mod dxvk;
 mod gpu;
 mod gui;

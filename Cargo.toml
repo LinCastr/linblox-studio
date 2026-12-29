@@ -27,7 +27,7 @@ tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "fs", "sync
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-x11rb = { version = "0.13", default-features = false, features = ["xfixes", "xinput"] }
+x11rb = { version = "0.13", default-features = false, features = ["randr", "xfixes", "xinput"] }
 xz2 = { version = "0.1", features = ["static"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
