@@ -14,12 +14,22 @@ RUST = [
     re.compile(r"\b(?:t|tf|mark)\(\s*" + STRING),
     re.compile(r"\bshow_toast\(\s*&w,\s*" + STRING),
     re.compile(r"\bstage: " + STRING),
-    re.compile(r"\bfinish_task_error\(\s*&ui_weak,\s*" + STRING),
+    re.compile(r"\bfinish_task_error\(\s*&(?:ui_)?weak,\s*" + STRING),
     re.compile(r"\bnotify\(\s*" + STRING + r",\s*(?:&|" + STRING + ")"),
 ]
 # Errors that the window shows, in the files that raise them.
 ERRORS = re.compile(r"(?:\.context|\bbail!)\(\s*" + STRING + r"\s*,?\s*\)")
-WITH_ERRORS = {"gui/history.rs", "check.rs", "editor.rs", "history.rs", "rojo.rs"}
+WITH_ERRORS = {
+    "check.rs",
+    "editor.rs",
+    "git.rs",
+    "gui/history.rs",
+    "gui/projects.rs",
+    "history.rs",
+    "new_project.rs",
+    "rojo.rs",
+    "wine.rs",
+}
 HEADER = '''msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\\n"
@@ -39,7 +49,8 @@ def collect():
         for pattern in RUST + [ERRORS] * shown:
             for match in pattern.finditer(code):
                 for text in filter(None, match.groups()):
-                    if re.search("[A-Za-z]{2}", text):
+                    # A value written inside the braces is already part of the text when it is shown.
+                    if re.search("[A-Za-z]{2}", text) and not re.search("{[a-z_]", text):
                         found.setdefault(text, str(path.relative_to(ROOT)))
     return found
 

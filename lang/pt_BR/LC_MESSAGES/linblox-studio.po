@@ -149,16 +149,96 @@ msgid "Could not open the editor"
 msgstr "Não foi possível abrir o editor"
 
 #: src/editor.rs
-msgid "Could not run Rojo"
-msgstr "Não foi possível rodar o Rojo"
-
-#: src/editor.rs
 msgid "No code editor found. Install Visual Studio Code or VSCodium and try again."
 msgstr "Nenhum editor de código encontrado. Instale o Visual Studio Code ou o VSCodium e tente de novo."
 
 #: src/editor.rs
 msgid "This error does not come from a script of this project"
 msgstr "Este erro não vem de um script deste projeto"
+
+#: src/git.rs
+msgid "Changed"
+msgstr "Mudou"
+
+#: src/git.rs
+msgid "Could not go back to your version"
+msgstr "Não foi possível voltar para a sua versão"
+
+#: src/git.rs
+msgid "Could not prepare the project for GitHub"
+msgstr "Não foi possível preparar o projeto para o GitHub"
+
+#: src/git.rs
+msgid "Could not run gh"
+msgstr "Não foi possível executar o gh"
+
+#: src/git.rs
+msgid "Fixed"
+msgstr "Corrigido"
+
+#: src/git.rs
+msgid "Git does not know who you are yet. Sign in to GitHub with \"gh auth login\" and try again"
+msgstr "O Git ainda não sabe quem você é. Entre no GitHub com \"gh auth login\" e tente de novo"
+
+#: src/git.rs
+msgid "Git is in the middle of joining changes in this project. Finish that first"
+msgstr "O Git está no meio de uma junção de mudanças neste projeto. Termine isso primeiro"
+
+#: src/git.rs
+msgid "GitHub did not create the repository.\n\nDetails: {}"
+msgstr "O GitHub não criou o repositório.\n\nDetalhes: {}"
+
+#: src/git.rs
+msgid "New"
+msgstr "Novo"
+
+#: src/git.rs
+msgid "Someone else changed the same lines, so nothing was sent. Your changes are saved on this computer. Files: {}"
+msgstr "Outra pessoa mudou as mesmas linhas, então nada foi enviado. Suas mudanças estão salvas neste computador. Arquivos: {}"
+
+#: src/git.rs
+msgid "There are no changes to write about yet"
+msgstr "Ainda não há mudanças para contar"
+
+#: src/git.rs
+msgid "This project has no history yet"
+msgstr "Este projeto ainda não tem histórico"
+
+#: src/git.rs
+msgid "This project is already on GitHub"
+msgstr "Este projeto já está no GitHub"
+
+#: src/git.rs
+msgid "This project is not on GitHub yet"
+msgstr "Este projeto ainda não está no GitHub"
+
+#: src/git.rs
+msgid "This project is not on a branch. Choose one in git first"
+msgstr "Este projeto não está em um ramo do Git. Escolha um primeiro"
+
+#: src/git.rs
+msgid "To create a repository, install GitHub's tool \"gh\" and sign in with \"gh auth login\""
+msgstr "Para criar um repositório, instale a ferramenta \"gh\" do GitHub e entre com \"gh auth login\""
+
+#: src/git.rs
+msgid "Write in a few words what you changed"
+msgstr "Escreva em poucas palavras o que você mudou"
+
+#: src/git.rs
+msgid "Your changes are saved on this computer, but GitHub did not accept them. Check that you can write to this repository.\n\nDetails: {}"
+msgstr "Suas mudanças estão salvas neste computador, mas o GitHub não as aceitou. Confira se você pode escrever neste repositório.\n\nDetalhes: {}"
+
+#: src/git.rs
+msgid "Your changes are saved on this computer, but GitHub did not answer.\n\nDetails: {}"
+msgstr "Suas mudanças estão salvas neste computador, mas o GitHub não respondeu.\n\nDetalhes: {}"
+
+#: src/git.rs
+msgid "{} is too big for GitHub, so nothing was sent. Add it to .gitignore or delete it."
+msgstr "{} é grande demais para o GitHub, então nada foi enviado. Coloque o arquivo no .gitignore ou apague."
+
+#: src/git.rs
+msgid "{} may hold a password or key, so nothing was sent. Add it to .gitignore or delete it."
+msgstr "{} pode ter uma senha ou chave, então nada foi enviado. Coloque o arquivo no .gitignore ou apague."
 
 #: src/gui/history.rs
 msgid "1 thing to look at."
@@ -167,6 +247,10 @@ msgstr "1 ponto para ver."
 #: src/gui/history.rs
 msgid "Changed properties"
 msgstr "Mudou propriedades"
+
+#: src/gui/history.rs
+msgid "Changed script"
+msgstr "Script mudado"
 
 #: src/gui/history.rs
 msgid "Changed the lighting"
@@ -189,6 +273,14 @@ msgid "Edited a script"
 msgstr "Editou um script"
 
 #: src/gui/history.rs
+msgid "Errors: {}. Warnings: {}."
+msgstr "Erros: {}. Avisos: {}."
+
+#: src/gui/history.rs
+msgid "From {} to {}. Scripts: {}. New objects: {}. Removed objects: {}. Objects with other properties: {}."
+msgstr "De {} a {}. Scripts: {}. Objetos novos: {}. Objetos removidos: {}. Objetos com outras propriedades: {}."
+
+#: src/gui/history.rs
 msgid "Inserted an asset"
 msgstr "Inseriu um item"
 
@@ -197,8 +289,24 @@ msgid "Moved an object"
 msgstr "Moveu um objeto"
 
 #: src/gui/history.rs
+msgid "New objects"
+msgstr "Objetos novos"
+
+#: src/gui/history.rs
+msgid "New script"
+msgstr "Script novo"
+
+#: src/gui/history.rs
 msgid "No common problems found."
 msgstr "Nenhum problema comum encontrado."
+
+#: src/gui/history.rs
+msgid "No errors appeared."
+msgstr "Nenhum erro apareceu."
+
+#: src/gui/history.rs
+msgid "Objects with other properties"
+msgstr "Objetos com outras propriedades"
 
 #: src/gui/history.rs
 msgid "Online game {}"
@@ -207,6 +315,10 @@ msgstr "Jogo online {}"
 #: src/gui/history.rs
 msgid "Open a project from GitHub or a folder first"
 msgstr "Primeiro abra um projeto do GitHub ou uma pasta"
+
+#: src/gui/history.rs
+msgid "Open the project again first"
+msgstr "Abra o projeto de novo primeiro"
 
 #: src/gui/history.rs
 msgid "Opening the script."
@@ -225,12 +337,28 @@ msgid "Ran code"
 msgstr "Rodou código"
 
 #: src/gui/history.rs
+msgid "Recovered from a copy"
+msgstr "Recuperou de uma cópia"
+
+#: src/gui/history.rs
 msgid "Redid a change"
 msgstr "Refez uma mudança"
 
 #: src/gui/history.rs
+msgid "Removed objects"
+msgstr "Objetos removidos"
+
+#: src/gui/history.rs
+msgid "Removed script"
+msgstr "Script removido"
+
+#: src/gui/history.rs
 msgid "Studio reported no errors"
 msgstr "O Studio não informou nenhum erro"
+
+#: src/gui/history.rs
+msgid "There is no older version"
+msgstr "Não há versão mais antiga"
 
 #: src/gui/history.rs
 msgid "This copy no longer exists"
@@ -263,6 +391,18 @@ msgstr "{} peças, {} scripts."
 #: src/gui/history.rs
 msgid "{} things to look at."
 msgstr "{} pontos para ver."
+
+#: src/gui/history.rs
+msgid "{} times"
+msgstr "{} vezes"
+
+#: src/gui/history.rs
+msgid "{} was put in the game open in Studio."
+msgstr "{} foi colocado no jogo aberto no Studio."
+
+#: src/gui/history.rs
+msgid "{}, line {}"
+msgstr "{}, linha {}"
 
 #: src/gui/launch.rs
 msgid "Could not connect. Check your internet connection and try again.\n\nDetails: {}"
@@ -588,6 +728,62 @@ msgstr "O regedit falhou: {}"
 msgid "winecfg failed: {}"
 msgstr "O winecfg falhou: {}"
 
+#: src/gui/projects.rs
+msgid "1 file changed."
+msgstr "1 arquivo mudou."
+
+#: src/gui/projects.rs
+msgid "Choose a project first"
+msgstr "Escolha um projeto primeiro"
+
+#: src/gui/projects.rs
+msgid "Copied."
+msgstr "Copiado."
+
+#: src/gui/projects.rs
+msgid "Everything here is already on GitHub."
+msgstr "Tudo daqui já está no GitHub."
+
+#: src/gui/projects.rs
+msgid "Private repository created: {}"
+msgstr "Repositório privado criado: {}"
+
+#: src/gui/projects.rs
+msgid "This project is only on this computer. The button creates a private repository in your GitHub account and sends it there."
+msgstr "Este projeto está só neste computador. O botão cria um repositório privado na sua conta do GitHub e envia o projeto para lá."
+
+#: src/gui/projects.rs
+msgid "Your changes are on GitHub."
+msgstr "Suas mudanças estão no GitHub."
+
+#: src/gui/projects.rs
+msgid "Your last changes are saved here but not on GitHub yet. Press Send to try again."
+msgstr "Suas últimas mudanças estão salvas aqui, mas ainda não no GitHub. Clique em Enviar para tentar de novo."
+
+#: src/gui/projects.rs
+msgid "{} files changed."
+msgstr "{} arquivos mudaram."
+
+#: src/gui/wine_version.rs
+msgid "Checking for a new version..."
+msgstr "Procurando uma versão nova..."
+
+#: src/gui/wine_version.rs
+msgid "Wine"
+msgstr "Wine"
+
+#: src/gui/wine_version.rs
+msgid "Wine was not updated"
+msgstr "O Wine não foi atualizado"
+
+#: src/gui/wine_version.rs
+msgid "Wine {} will be used from now on."
+msgstr "O Wine {} será usado a partir de agora."
+
+#: src/gui/wine_version.rs
+msgid "You already have the newest Wine."
+msgstr "Você já tem o Wine mais novo."
+
 #: src/history.rs
 msgid "This change can't be undone from here. Use Undo in Studio."
 msgstr "Esta mudança não pode ser desfeita aqui. Use Undo no Studio."
@@ -632,6 +828,38 @@ msgstr "Seu projeto está aberto"
 msgid "Your project is open, but its scripts are not syncing"
 msgstr "Seu projeto está aberto, mas os scripts não estão sincronizando"
 
+#: src/mcp.rs
+msgid "The game did not start. Close any message open in Studio and try again"
+msgstr "O jogo não começou. Feche qualquer mensagem aberta no Studio e tente de novo"
+
+#: src/mcp.rs
+msgid "The game is already running in Studio. Stop it and try again"
+msgstr "O jogo já está rodando no Studio. Pare o jogo e tente de novo"
+
+#: src/mcp.rs
+msgid "The test ended, but the game is still running. Stop it in Studio"
+msgstr "O teste terminou, mas o jogo continua rodando. Pare o jogo no Studio"
+
+#: src/new_project.rs
+msgid "Coin collecting"
+msgstr "Coletar moedas"
+
+#: src/new_project.rs
+msgid "Empty game"
+msgstr "Jogo vazio"
+
+#: src/new_project.rs
+msgid "Obby with checkpoints"
+msgstr "Obby com checkpoints"
+
+#: src/new_project.rs
+msgid "Use letters without accents, numbers, spaces, hyphens or underscores in the name"
+msgstr "Use no nome letras sem acento, números, espaços, hífens ou sublinhados"
+
+#: src/new_project.rs
+msgid "You already have a project called {}"
+msgstr "Você já tem um projeto chamado {}"
+
 #: src/notify.rs
 msgid "Linblox Studio {} is available"
 msgstr "Linblox Studio {} está disponível"
@@ -655,6 +883,10 @@ msgstr "Montando o jogo..."
 #: src/rojo.rs
 msgid "Could not download the project. Check the link. If the repository is private, sign in to GitHub with \"gh auth login\" first.\n\nDetails: {}"
 msgstr "Não foi possível baixar o projeto. Confira o link. Se o repositório for privado, entre no GitHub com \"gh auth login\" primeiro.\n\nDetalhes: {}"
+
+#: src/rojo.rs
+msgid "Could not run Rojo"
+msgstr "Não foi possível rodar o Rojo"
 
 #: src/rojo.rs
 msgid "Could not run git. Install the package \"git\" and try again"
@@ -717,32 +949,76 @@ msgid "Updated to {}! Restart Linblox Studio to use the new version."
 msgstr "Atualizado para {}! Reinicie o Linblox Studio para usar a nova versão."
 
 #: src/wine.rs
+msgid "Could not check for a new Wine. Check your internet connection"
+msgstr "Não foi possível procurar um Wine novo. Confira sua internet"
+
+#: src/wine.rs
 msgid "Creating dedicated 64-bit Wine prefix (first-time setup)..."
 msgstr "Criando a pasta do Wine (só na primeira vez)..."
 
 #: src/wine.rs
-msgid "Downloading Patched Wine"
-msgstr "Baixando o Wine modificado"
+msgid "Failed to execute MicrosoftEdgeWebview2Setup.exe"
+msgstr "Não foi possível executar MicrosoftEdgeWebview2Setup.exe"
 
 #: src/wine.rs
-msgid "Extracting Patched Wine"
-msgstr "Extraindo o Wine modificado"
+msgid "Failed to initialize Wine prefix via wineboot"
+msgstr "Não foi possível criar o ambiente do Wine com o wineboot"
 
 #: src/wine.rs
 msgid "Fetching Patched Wine"
 msgstr "Procurando o Wine modificado"
 
 #: src/wine.rs
+msgid "Getting ready to use another Wine version..."
+msgstr "Preparando o uso de outra versão do Wine..."
+
+#: src/wine.rs
 msgid "Initializing Wine Prefix"
 msgstr "Preparando a pasta do Wine"
+
+#: src/wine.rs
+msgid "No .tar.xz asset found in Kombucha release"
+msgstr "A versão do Kombucha não tem o arquivo .tar.xz"
+
+#: src/wine.rs
+msgid "Preparing Wine"
+msgstr "Preparando o Wine"
 
 #: src/wine.rs
 msgid "Querying latest Kombucha Studio Wine release..."
 msgstr "Procurando a versão mais nova do Kombucha..."
 
 #: src/wine.rs
+msgid "Roblox Studio is open with another Wine version. Save your work, close Studio and try again."
+msgstr "O Roblox Studio está aberto com outra versão do Wine. Salve seu trabalho, feche o Studio e tente de novo."
+
+#: src/wine.rs
+msgid "Roblox Studio is open. Save your work, close Studio and try again"
+msgstr "O Roblox Studio está aberto. Salve seu trabalho, feche o Studio e tente de novo"
+
+#: src/wine.rs
+msgid "System `wine` not found on PATH. Install Wine (`sudo pacman -S wine`) or switch Wine Runner to Patched Studio Wine (Kombucha)."
+msgstr "O `wine` do sistema não foi encontrado. Instale o Wine (`sudo pacman -S wine`) ou escolha o Wine modificado (Kombucha) nas configurações."
+
+#: src/wine.rs
+msgid "The downloaded Wine is incomplete. Try again"
+msgstr "O Wine baixado está incompleto. Tente de novo"
+
+#: src/wine.rs
+msgid "The previous Wine is gone"
+msgstr "O Wine anterior não existe mais"
+
+#: src/wine.rs
+msgid "There is no previous Wine on this computer yet"
+msgstr "Ainda não há um Wine anterior neste computador"
+
+#: src/wine.rs
 msgid "Unpacking Kombucha {}..."
 msgstr "Extraindo o Kombucha {}..."
+
+#: src/wine.rs
+msgid "Wine could not update its files"
+msgstr "O Wine não conseguiu atualizar os arquivos dele"
 
 #: ui/app.slint
 msgid "+ Full Showcase"
@@ -811,6 +1087,10 @@ msgstr "Atividade e registros do Studio"
 #: ui/app.slint
 msgid "Also in the menu of the app icon."
 msgstr "Também no menu do ícone do aplicativo."
+
+#: ui/app.slint
+msgid "Also on this computer: {}"
+msgstr "Também neste computador: {}"
 
 #: ui/app.slint
 msgid "Application Updates"
@@ -1173,8 +1453,20 @@ msgid "Patched Studio Wine (Kombucha — Recommended)"
 msgstr "Wine modificado para o Studio (Kombucha — recomendado)"
 
 #: ui/app.slint
+msgid "Patched Wine"
+msgstr "Wine modificado"
+
+#: ui/app.slint
+msgid "Patched Wine {}"
+msgstr "Wine modificado {}"
+
+#: ui/app.slint
 msgid "Play"
 msgstr "Testar"
+
+#: ui/app.slint
+msgid "Projects"
+msgstr "Projetos"
 
 #: ui/app.slint
 msgid "Prompt to Playable Roblox Project"
@@ -1321,8 +1613,20 @@ msgid "Update Now"
 msgstr "Atualizar agora"
 
 #: ui/app.slint
+msgid "Update Wine"
+msgstr "Atualizar o Wine"
+
+#: ui/app.slint
 msgid "Update {} ready"
 msgstr "Atualização {} pronta"
+
+#: ui/app.slint
+msgid "Updating keeps the one in use now, so you can go back if something breaks"
+msgstr "Ao atualizar, o atual fica guardado, e você pode voltar se algo quebrar"
+
+#: ui/app.slint
+msgid "Use the Other Version"
+msgstr "Usar a outra versão"
 
 #: ui/app.slint
 msgid "Value (e.g. [0,170,255] or true or Neon)"
@@ -1385,6 +1689,10 @@ msgid "v{} • Linux"
 msgstr "v{} • Linux"
 
 #: ui/history.slint
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: ui/history.slint
 msgid "Check"
 msgstr "Revisar"
 
@@ -1405,8 +1713,24 @@ msgid "Choose File"
 msgstr "Escolher arquivo"
 
 #: ui/history.slint
+msgid "Close"
+msgstr "Fechar"
+
+#: ui/history.slint
+msgid "Compare"
+msgstr "Comparar"
+
+#: ui/history.slint
 msgid "Copies of Your Games"
 msgstr "Cópias dos seus jogos"
+
+#: ui/history.slint
+msgid "Differences Between the Copies"
+msgstr "Diferenças entre as cópias"
+
+#: ui/history.slint
+msgid "Edit Script"
+msgstr "Editar script"
 
 #: ui/history.slint
 msgid "Every change an assistant made through Linblox Studio. Select one to compare before and after."
@@ -1429,8 +1753,32 @@ msgid "Open Copy"
 msgstr "Abrir cópia"
 
 #: ui/history.slint
+msgid "Open a game in Studio first."
+msgstr "Abra um jogo no Studio primeiro."
+
+#: ui/history.slint
+msgid "Play and Find Errors"
+msgstr "Jogar e procurar erros"
+
+#: ui/history.slint
+msgid "Plays the game open in Studio for 15 seconds, stops it, and lists the errors that appeared."
+msgstr "Joga por 15 segundos o jogo aberto no Studio, para e lista os erros que apareceram."
+
+#: ui/history.slint
+msgid "Recover Old Script"
+msgstr "Recuperar script antigo"
+
+#: ui/history.slint
 msgid "Saved while Studio is open. Opening a copy creates a new file, so your current game stays as it is."
 msgstr "Salvas enquanto o Studio está aberto. Abrir uma cópia cria um arquivo novo, e seu jogo atual fica como está."
+
+#: ui/history.slint
+msgid "Test the Game"
+msgstr "Testar o jogo"
+
+#: ui/history.slint
+msgid "Testing..."
+msgstr "Testando..."
 
 #: ui/history.slint
 msgid "Undone"
@@ -1440,17 +1788,13 @@ msgstr "Desfeita"
 msgid "What the AI Changed"
 msgstr "O que a IA mudou"
 
-#: ui/launch.slint
-msgid "Cancel"
-msgstr "Cancelar"
+#: ui/history.slint
+msgid "With This One"
+msgstr "Com esta"
 
 #: ui/launch.slint
 msgid "Checking for updates..."
 msgstr "Procurando atualizações..."
-
-#: ui/launch.slint
-msgid "Close"
-msgstr "Fechar"
 
 #: ui/launch.slint
 msgid "It opens by itself when ready."
@@ -1471,3 +1815,59 @@ msgstr "O Roblox Studio não abriu"
 #: ui/launch.slint
 msgid "The first time can take several minutes."
 msgstr "Na primeira vez pode levar alguns minutos."
+
+#: ui/projects.slint
+msgid "A draft made from what you sent since the last version, or in the last week. Edit it before showing it to players."
+msgstr "Um rascunho feito com o que você enviou desde a última versão ou na última semana. Edite antes de mostrar aos jogadores."
+
+#: ui/projects.slint
+msgid "Copy"
+msgstr "Copiar"
+
+#: ui/projects.slint
+msgid "Create Private Repository"
+msgstr "Criar repositório privado"
+
+#: ui/projects.slint
+msgid "Create a project above, or open one from GitHub in the Studio page."
+msgstr "Crie um projeto acima ou abra um do GitHub na página Studio."
+
+#: ui/projects.slint
+msgid "Create and Open"
+msgstr "Criar e abrir"
+
+#: ui/projects.slint
+msgid "Creates a game with its scripts in files, ready to edit, share with friends and send to GitHub."
+msgstr "Cria um jogo com os scripts em arquivos, pronto para editar, dividir com amigos e enviar ao GitHub."
+
+#: ui/projects.slint
+msgid "Name of the game"
+msgstr "Nome do jogo"
+
+#: ui/projects.slint
+msgid "New Project"
+msgstr "Novo projeto"
+
+#: ui/projects.slint
+msgid "Saves your changes and joins them with what your friends sent. If two people changed the same lines, nothing is lost and you are told."
+msgstr "Salva suas mudanças e junta com o que seus amigos enviaram. Se duas pessoas mudaram as mesmas linhas, nada se perde e você é avisado."
+
+#: ui/projects.slint
+msgid "Send"
+msgstr "Enviar"
+
+#: ui/projects.slint
+msgid "Send to GitHub"
+msgstr "Enviar ao GitHub"
+
+#: ui/projects.slint
+msgid "Update Notes"
+msgstr "Notas de atualização"
+
+#: ui/projects.slint
+msgid "What did you change?"
+msgstr "O que você mudou?"
+
+#: ui/projects.slint
+msgid "Write Draft"
+msgstr "Escrever rascunho"

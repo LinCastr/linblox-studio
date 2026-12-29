@@ -53,11 +53,21 @@ The place is built only the first time. After that the file is yours, so what yo
 
 To write code outside Studio, press **Edit Scripts** next to the project. VS Code, Cursor or VSCodium opens with Roblox code completion set up, through the [Luau extension](https://github.com/JohnnyMorganz/luau-lsp) it offers to install. **Edit Last Error**, in **Live Workspace**, opens the file and line of the last error Studio reported.
 
+### Create a project and share it
+
+In **Projects**, in the settings:
+
+- **New Project** creates an empty game, a coin collecting game or an obby, with its scripts in files, and opens it in Studio.
+- **Send to GitHub** shows which files changed and sends them with a short message. Changes your friends sent are joined with yours. If two people changed the same lines, nothing is sent or lost, and you see which files they are. A project that is only on your computer can get a private repository, which needs GitHub's tool `gh`.
+- **Update Notes** writes a draft from what you sent since the last tag, or in the last week.
+
 ### Go back in time and check your game
 
-**History & Checks**, in the settings, has three tools:
+**History & Checks**, in the settings, has these tools:
 
-- **Copies of Your Games:** a copy each time Studio saves a file or its own recovery file, every few minutes while you edit. **Open Copy** creates a new file, so your current game stays as it is. The newest 30 copies of each game are kept, up to 1 GB.
+- **Test the Game:** plays the game open in Studio for 15 seconds, stops it and lists the errors, with the file and line for synced projects.
+
+- **Copies of Your Games:** a copy each time Studio saves a file or its own recovery file, every few minutes while you edit. **Open Copy** creates a new file, so your current game stays as it is. **Compare** shows the scripts, objects and properties that changed between two copies, and can bring back an old script. The newest 30 copies of each game are kept, up to 1 GB.
 - **What the AI Changed:** before and after of every script an assistant edited, with **Undo**.
 - **Check Before Publishing:** finds scripts with errors, parts that will fall, code loaded from outside your game and screens that don't fit on phones. From a terminal: `linblox-studio check game.rbxl`.
 
@@ -65,7 +75,7 @@ All of it stays on your computer.
 
 ### Connect an AI assistant (optional)
 
-Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. You can review and undo what they change to scripts in **History & Checks**. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.
+Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. This lets Claude Code, Cursor and other MCP assistants read and edit the game you have open in Studio. You can review and undo what they change to scripts in **History & Checks**. If the game comes from project files, the scripts they change are saved there too. To let them take pictures of a Studio window that is hidden, install `xdotool` and ImageMagick.
 
 ## If something goes wrong
 
@@ -74,6 +84,7 @@ Open the settings, go to **AI Studio** and press **Auto-Configure AI Agents**. T
 | The login window inside Studio is blank | Log in with your browser. The embedded window doesn't work on every Wine version. |
 | The browser login doesn't return to Studio | **Settings & Wine → Register Desktop & OAuth** |
 | "Could not publish" | **Settings & Wine → Reset Auth & Publish Cache**, then log in again |
+| Trouble that a newer Wine may fix, or that started after updating it | Close Studio, then **Settings & Wine → Update Wine** or **Use the Other Version** |
 | Studio is stuck or won't reopen | **Settings & Wine → Kill Wineserver**. Save your work first: this closes Studio. |
 | Flickering or a black window | **Settings & Wine**: choose **Patched Studio Wine**. If it continues, try another renderer or graphics card |
 

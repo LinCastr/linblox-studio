@@ -3,6 +3,7 @@
 use crate::paths::AppPaths;
 use crate::rojo::{self, Source};
 use anyhow::{Context, Result};
+use regex::Regex;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -91,14 +92,41 @@ pub fn open_error(paths: &AppPaths, source: &Source, message: &str) -> Result<()
     let sourcemap = rojo::sourcemap(paths, &project)?;
     let (script, line) = find_script(&sourcemap, message)
         .context("This error does not come from a script of this project")?;
-    let folder = project.parent().unwrap_or(&project);
-    let target = format!("{}:{line}", folder.join(script).display());
+    open_line(paths, source, &script, line as i32)
+}
+
+/// Opens a file of the project, given relative to its folder.
+pub fn open_line(paths: &AppPaths, source: &Source, file: &str, line: i32) -> Result<()> {
+    let target = format!("{}:{line}", source.folder(paths).join(file).display());
     let workspace = prepare_workspace(paths, source)?;
     open(&[&workspace.to_string_lossy(), "--goto", &target])
 }
 
+/// The file and line of the project that a message from Studio talks about.
+pub fn find_script(sourcemap: &Value, message: &str) -> Option<(String, u32)> {
+    // While playing, client scripts run from copies inside the player.
+    let places = [
+        (
+            r"\bPlayers\.[^.]+\.PlayerScripts\.",
+            "StarterPlayer.StarterPlayerScripts.",
+        ),
+        (r"\bPlayers\.[^.]+\.PlayerGui\.", "StarterGui."),
+        (r"\bPlayers\.[^.]+\.Backpack\.", "StarterPack."),
+        (
+            r"\bWorkspace\.[^.]+\.",
+            "StarterPlayer.StarterCharacterScripts.",
+        ),
+    ];
+    find_exact(sourcemap, message).or_else(|| {
+        places.iter().find_map(|(copy, original)| {
+            let moved = Regex::new(copy).ok()?.replace_all(message, *original);
+            find_exact(sourcemap, &moved)
+        })
+    })
+}
+
 /// Names can contain dots and spaces, so every script is tried instead of splitting the message.
-fn find_script(sourcemap: &Value, message: &str) -> Option<(String, u32)> {
+fn find_exact(sourcemap: &Value, message: &str) -> Option<(String, u32)> {
     fn walk(node: &Value, parent: &str, message: &str, best: &mut Option<(usize, String, u32)>) {
         for child in node["children"].as_array().into_iter().flatten() {
             let name = child["name"].as_str().unwrap_or_default();
@@ -162,6 +190,19 @@ mod tests {
         );
         assert_eq!(find("Workspace.Other.Script:3: oops"), None);
         assert_eq!(find("no script here"), None);
+    }
+
+    #[test]
+    fn an_error_in_a_players_copy_leads_to_the_original() {
+        let map = json!({ "children": [{ "name": "StarterPlayer", "children": [
+            { "name": "StarterPlayerScripts", "children": [
+                { "name": "Hud", "filePaths": ["src/client/Hud.client.luau"] },
+            ]},
+        ]}]});
+        assert_eq!(
+            find_script(&map, "Players.Someone_1.PlayerScripts.Hud:9: oops"),
+            Some(("src/client/Hud.client.luau".into(), 9))
+        );
     }
 
     #[test]

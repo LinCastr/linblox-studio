@@ -32,6 +32,54 @@ export struct FindingItem {
     places: string,
 }
 
+export struct ProblemItem {
+    is-error: bool,
+    message: string,
+    // where it is and how often it happened
+    details: string,
+    // "" when the script is not in the open project
+    file: string,
+    line: int,
+}
+
+export struct ScriptChangeItem {
+    path: string,
+    details: string,
+    added: int,
+    removed: int,
+    can-recover: bool,
+}
+
+component DiffView inherits Rectangle {
+    in property <[DiffRow]> lines;
+
+    background: Theme.bg;
+    border-radius: Theme.radius-md;
+    height: min(320px, root.lines.length * 19px + 16px);
+    clip: true;
+    ListView {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        for line in root.lines : Rectangle {
+            height: 19px;
+            background: line.kind == "+" ? Theme.success.with-alpha(14%) : line.kind == "-" ? Theme.danger.with-alpha(16%) : transparent;
+            Text {
+                x: 6px;
+                width: parent.width - 12px;
+                height: parent.height;
+                vertical-alignment: center;
+                text: line.kind + " " + line.text;
+                font-family: "monospace";
+                font-size: 12px;
+                color: line.kind == "+" ? Theme.success : line.kind == "-" ? Theme.danger-text : Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 export component HistoryPage inherits VerticalLayout {
     in property <[CopyItem]> copies;
     in property <[ChangeItem]> changes;
@@ -40,6 +88,23 @@ export component HistoryPage inherits VerticalLayout {
     in property <string> check-summary;
     in property <string> selected-change;
     in property <bool> checking;
+    in property <bool> studio-connected;
+    in property <bool> testing;
+    in property <string> test-summary;
+    in property <[ProblemItem]> problems;
+    in-out property <string> compare-first;
+    in property <string> compare-summary;
+    in property <[ScriptChangeItem]> compared-scripts;
+    in property <string> compared-objects;
+    in property <[DiffRow]> compared-diff;
+    in property <int> selected-script: -1;
+
+    callback test-game();
+    callback open-problem(string, int);
+    callback compare(string, string);
+    callback select-script(int);
+    callback recover-script(int);
+    callback close-comparison();
 
     callback refresh();
     callback open-copy(string);
@@ -51,6 +116,68 @@ export component HistoryPage inherits VerticalLayout {
     padding: 24px;
     spacing: 18px;
     alignment: start;
+
+    SectionCard {
+        title: @tr("Test the Game");
+        subtitle: @tr("Plays the game open in Studio for 15 seconds, stops it, and lists the errors that appeared.");
+
+        HorizontalLayout {
+            alignment: start;
+            PrimaryButton {
+                label: root.testing ? @tr("Testing...") : @tr("Play and Find Errors");
+                enabled: root.studio-connected && !root.testing;
+                clicked => { root.test-game(); }
+            }
+        }
+
+        if !root.studio-connected && root.test-summary == "" : Text {
+            text: @tr("Open a game in Studio first.");
+            font-size: 12.5px;
+            color: Theme.text-muted;
+        }
+
+        if root.test-summary != "" : Text {
+            text: root.test-summary;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+
+        for problem in root.problems : Rectangle {
+            background: Theme.surface-alt;
+            border-radius: Theme.radius-md;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: problem.message;
+                        font-size: 12.5px;
+                        color: problem.is-error ? Theme.danger-text : Theme.warning;
+                        wrap: word-wrap;
+                    }
+                    if problem.details != "" : Text {
+                        text: problem.details;
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                }
+                if problem.file != "" : VerticalLayout {
+                    alignment: center;
+                    SecondaryButton {
+                        label: @tr("Edit Script");
+                        height: 30px;
+                        clicked => { root.open-problem(problem.file, problem.line); }
+                    }
+                }
+            }
+        }
+    }
 
     SectionCard {
         title: @tr("Check Before Publishing");
@@ -157,6 +284,20 @@ export component HistoryPage inherits VerticalLayout {
                             enabled: !root.checking;
                             clicked => { root.check-copy(item.file); }
                         }
+                        if root.copies.length > 1 : SecondaryButton {
+                            label: root.compare-first == "" ? @tr("Compare") : root.compare-first == item.file ? @tr("Cancel") : @tr("With This One");
+                            height: 30px;
+                            clicked => {
+                                if (root.compare-first == "") {
+                                    root.compare-first = item.file;
+                                } else {
+                                    if (root.compare-first != item.file) {
+                                        root.compare(root.compare-first, item.file);
+                                    }
+                                    root.compare-first = "";
+                                }
+                            }
+                        }
                         SecondaryButton {
                             label: @tr("Open Copy");
                             height: 30px;
@@ -165,6 +306,90 @@ export component HistoryPage inherits VerticalLayout {
                     }
                 }
             }
+        }
+    }
+
+    if root.compare-summary != "" : SectionCard {
+        title: @tr("Differences Between the Copies");
+        subtitle: root.compare-summary;
+
+        HorizontalLayout {
+            alignment: start;
+            SecondaryButton {
+                label: @tr("Close");
+                height: 30px;
+                clicked => { root.close-comparison(); }
+            }
+        }
+
+        if root.compared-scripts.length > 0 : ListView {
+            height: min(270px, root.compared-scripts.length * 54px);
+            for item[i] in root.compared-scripts : Rectangle {
+                height: 54px;
+                Rectangle {
+                    y: 0;
+                    height: 48px;
+                    background: script-touch.has-hover || i == root.selected-script ? Theme.surface-hover : Theme.surface-alt;
+                    border-radius: Theme.radius-md;
+                    script-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-script(i); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: item.path;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.details;
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        if item.added > 0 : Text {
+                            text: "+" + item.added;
+                            font-size: 12.5px;
+                            color: Theme.success;
+                            vertical-alignment: center;
+                        }
+                        if item.removed > 0 : Text {
+                            text: "−" + item.removed;
+                            font-size: 12.5px;
+                            color: Theme.danger-text;
+                            vertical-alignment: center;
+                        }
+                        if item.can-recover : SecondaryButton {
+                            label: @tr("Recover Old Script");
+                            height: 30px;
+                            enabled: root.studio-connected;
+                            clicked => { root.recover-script(i); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.selected-script >= 0 : DiffView {
+            lines: root.compared-diff;
+        }
+
+        if root.compared-objects != "" : Text {
+            text: root.compared-objects;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
         }
     }
 
@@ -252,32 +477,8 @@ export component HistoryPage inherits VerticalLayout {
             }
         }
 
-        if root.selected-change != "" : Rectangle {
-            background: Theme.bg;
-            border-radius: Theme.radius-md;
-            height: min(320px, root.diff.length * 19px + 16px);
-            clip: true;
-            ListView {
-                x: 8px;
-                y: 8px;
-                width: parent.width - 16px;
-                height: parent.height - 16px;
-                for line in root.diff : Rectangle {
-                    height: 19px;
-                    background: line.kind == "+" ? Theme.success.with-alpha(14%) : line.kind == "-" ? Theme.danger.with-alpha(16%) : transparent;
-                    Text {
-                        x: 6px;
-                        width: parent.width - 12px;
-                        height: parent.height;
-                        vertical-alignment: center;
-                        text: line.kind + " " + line.text;
-                        font-family: "monospace";
-                        font-size: 12px;
-                        color: line.kind == "+" ? Theme.success : line.kind == "-" ? Theme.danger-text : Theme.text-secondary;
-                        overflow: elide;
-                    }
-                }
-            }
+        if root.selected-change != "" : DiffView {
+            lines: root.diff;
         }
     }
 }

@@ -70,6 +70,10 @@ pub struct Report {
 }
 
 pub fn check_file(place: &Path) -> Result<Report> {
+    Ok(check(&open_place(place)?))
+}
+
+pub fn open_place(place: &Path) -> Result<WeakDom> {
     let reader = BufReader::new(
         File::open(place).with_context(|| format!("Could not open {}", place.display()))?,
     );
@@ -88,7 +92,7 @@ pub fn check_file(place: &Path) -> Result<Report> {
         .context("Could not read this place")?,
         _ => bail!("Choose a .rbxl or .rbxlx file"),
     };
-    Ok(check(&dom))
+    Ok(dom)
 }
 
 fn is_part(class: &str) -> bool {
@@ -114,7 +118,7 @@ fn is_true(inst: &Instance, property: &str) -> bool {
     )
 }
 
-fn source_of(inst: &Instance) -> Option<&str> {
+pub fn source_of(inst: &Instance) -> Option<&str> {
     if !matches!(
         inst.class.as_str(),
         "Script" | "LocalScript" | "ModuleScript"

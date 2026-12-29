@@ -2,12 +2,15 @@
 
 use super::{
     open_like_the_icon, show_toast, update_ui, AppWindow, ChangeItem, CopyItem, DiffRow,
-    FindingItem, RecentItem, SharedGuiState,
+    FindingItem, ProblemItem, RecentItem, ScriptChangeItem, SharedGuiState,
 };
 use crate::bootstrap::build_http_client;
 use crate::check::check_file;
+use crate::compare::{compare_files, Comparison, ScriptChange};
+use crate::game_test::Problem;
 use crate::history::{self, Change};
 use crate::i18n::{error, mark, t, tf};
+use crate::mcp::{test_game, McpContext};
 use crate::paths::AppPaths;
 use crate::project_files::{self, ScriptEdit};
 use crate::rojo::{self, Source};
@@ -16,14 +19,17 @@ use anyhow::{Context, Result};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::runtime::Runtime;
 
 const MAX_DIFF_LINES: usize = 1000;
 const MAX_PLACES_SHOWN: usize = 6;
+const MAX_OBJECTS_SHOWN: usize = 25;
+const MAX_PROBLEMS: usize = 40;
+const TEST_SECONDS: u64 = 15;
 
-fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+pub fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
@@ -104,16 +110,54 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
             else {
                 return;
             };
-            let lines = change.diff().into_iter().take(MAX_DIFF_LINES);
-            w.set_change_diff(model(
-                lines
-                    .map(|line| DiffRow {
-                        kind: line.kind.to_string().into(),
-                        text: line.text.replace('\t', "    ").into(),
-                    })
-                    .collect(),
-            ));
+            w.set_change_diff(diff_rows(&change));
             w.set_selected_change(id);
+        }
+    });
+    ui.on_test_game({
+        let (weak, rt, shared) = (ui.as_weak(), rt.clone(), shared.clone());
+        move || start_test(&weak, &rt, &shared)
+    });
+    ui.on_open_problem({
+        let (weak, paths) = (ui.as_weak(), paths.clone());
+        move |file, line| {
+            let project = recent::current_project(&paths).context("Open the project again first");
+            let result = project.and_then(|p| editor::open_line(&paths, &p, &file, line));
+            report(&weak, result.map(|_| t("Opening the script.")));
+        }
+    });
+    let compared: Arc<Mutex<Vec<ScriptChange>>> = Arc::default();
+    ui.on_compare_copies({
+        let (weak, rt, paths) = (ui.as_weak(), rt.clone(), paths.clone());
+        let compared = compared.clone();
+        move |first, second| start_comparison(&weak, &rt, &paths, &compared, [&first, &second])
+    });
+    ui.on_select_script({
+        let (weak, compared) = (ui.as_weak(), compared.clone());
+        move |index| {
+            let script = nth(&compared, index);
+            if let (Some(w), Some(script)) = (weak.upgrade(), script) {
+                w.set_compared_diff(diff_rows(&as_change(&script)));
+                w.set_selected_script(index);
+            }
+        }
+    });
+    ui.on_recover_script({
+        let (weak, rt, shared) = (ui.as_weak(), rt.clone(), shared.clone());
+        move |index| {
+            let Some(script) = nth(&compared, index) else {
+                return;
+            };
+            let (weak, shared) = (weak.clone(), shared.clone());
+            rt.spawn(async move {
+                let result = recover_script(&shared, &script).await;
+                let paths = shared.paths.clone();
+                update_ui(&weak, move |w| refresh_history(&w, &paths));
+                report(
+                    &weak,
+                    result.map(|_| tf("{} was put in the game open in Studio.", &[&script.path])),
+                );
+            });
         }
     });
     ui.on_undo_change({
@@ -133,11 +177,23 @@ pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
     });
 }
 
-fn report(weak: &Weak<AppWindow>, result: Result<String>) {
+pub fn report(weak: &Weak<AppWindow>, result: Result<String>) {
     update_ui(weak, move |w| match result {
         Ok(message) => show_toast(&w, &message, false),
         Err(e) => show_toast(&w, &error(&e), true),
     });
+}
+
+fn diff_rows(change: &Change) -> ModelRc<DiffRow> {
+    let lines = change.diff().into_iter().take(MAX_DIFF_LINES);
+    model(
+        lines
+            .map(|line| DiffRow {
+                kind: line.kind.to_string().into(),
+                text: line.text.replace('\t', "    ").into(),
+            })
+            .collect(),
+    )
 }
 
 fn refresh_recent(ui: &AppWindow, paths: &AppPaths) {
@@ -175,6 +231,7 @@ fn size_label(bytes: u64) -> String {
 fn action_label(action: &str) -> &'static str {
     match action {
         "write_script" => mark("Wrote a script"),
+        "recover_script" => mark("Recovered from a copy"),
         "patch_script" => mark("Edited a script"),
         "create_instance" => mark("Created an object"),
         "delete_instance" => mark("Deleted an object"),
@@ -306,6 +363,224 @@ async fn studio(
             .error
             .unwrap_or_else(|| "Studio did not answer".to_string()))
     }
+}
+
+fn start_test(weak: &Weak<AppWindow>, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    update_ui(weak, |w| {
+        w.set_testing(true);
+        w.set_test_summary("".into());
+        w.set_problems(model(Vec::new()));
+    });
+    let (weak, shared) = (weak.clone(), shared.clone());
+    rt.spawn(async move {
+        let config = shared.config.lock().unwrap().clone();
+        let result = match McpContext::new(&shared.paths, &config) {
+            Ok(ctx) => test_game(&ctx, TEST_SECONDS).await,
+            Err(e) => Err(format!("{e:#}")),
+        };
+        update_ui(&weak, move |w| {
+            w.set_testing(false);
+            let problems = match result {
+                Ok(problems) => problems,
+                Err(e) => return show_toast(&w, &error(&anyhow::anyhow!(e)), true),
+            };
+            let errors = problems.iter().filter(|p| p.is_error).count();
+            w.set_test_summary(
+                match (errors, problems.len() - errors) {
+                    (0, 0) => t("No errors appeared."),
+                    (errors, warnings) => tf("Errors: {}. Warnings: {}.", &[&errors, &warnings]),
+                }
+                .into(),
+            );
+            w.set_problems(model(
+                problems
+                    .iter()
+                    .take(MAX_PROBLEMS)
+                    .map(problem_item)
+                    .collect(),
+            ));
+        });
+    });
+}
+
+fn problem_item(problem: &Problem) -> ProblemItem {
+    let mut details = Vec::new();
+    if let (Some(file), Some(line)) = (&problem.file, problem.line) {
+        details.push(tf("{}, line {}", &[file, &line]));
+    }
+    if problem.times > 1 {
+        details.push(tf("{} times", &[&problem.times]));
+    }
+    ProblemItem {
+        is_error: problem.is_error,
+        message: problem.message.as_str().into(),
+        details: details.join(" · ").into(),
+        file: problem.file.as_deref().unwrap_or_default().into(),
+        line: problem.line.unwrap_or(1) as i32,
+    }
+}
+
+fn nth(scripts: &Mutex<Vec<ScriptChange>>, index: i32) -> Option<ScriptChange> {
+    let scripts = scripts.lock().unwrap();
+    scripts.get(usize::try_from(index).ok()?).cloned()
+}
+
+fn as_change(script: &ScriptChange) -> Change {
+    Change {
+        path: script.path.clone(),
+        class_name: script.class_name.clone(),
+        before: script.before.clone(),
+        after: script.after.clone(),
+        ..Change::default()
+    }
+}
+
+fn start_comparison(
+    weak: &Weak<AppWindow>,
+    rt: &Arc<Runtime>,
+    paths: &AppPaths,
+    compared: &Arc<Mutex<Vec<ScriptChange>>>,
+    chosen: [&str; 2],
+) {
+    let copies = history::list_copies(paths);
+    let mut chosen: Vec<_> = copies
+        .into_iter()
+        .filter(|copy| chosen.iter().any(|file| copy.file == Path::new(file)))
+        .collect();
+    chosen.sort_by_key(|copy| copy.saved);
+    let Ok([old, new]) = <[_; 2]>::try_from(chosen) else {
+        return report(weak, Err(anyhow::anyhow!("This copy no longer exists")));
+    };
+    let (weak, compared) = (weak.clone(), compared.clone());
+    rt.spawn_blocking(move || {
+        let result = compare_files(&old.file, &new.file);
+        update_ui(&weak, move |w| {
+            let result = match result {
+                Ok(result) => result,
+                Err(e) => return show_toast(&w, &error(&e), true),
+            };
+            w.set_selected_script(-1);
+            w.set_compare_summary(
+                tf(
+                    "From {} to {}. Scripts: {}. New objects: {}. Removed objects: {}. Objects with other properties: {}.",
+                    &[
+                        &history::format_time(old.saved),
+                        &history::format_time(new.saved),
+                        &result.scripts.len(),
+                        &result.added.len(),
+                        &result.removed.len(),
+                        &result.changed.len(),
+                    ],
+                )
+                .into(),
+            );
+            w.set_compared_objects(objects_text(&result).into());
+            w.set_compared_scripts(model(result.scripts.iter().map(script_item).collect()));
+            *compared.lock().unwrap() = result.scripts;
+        });
+    });
+}
+
+fn script_item(script: &ScriptChange) -> ScriptChangeItem {
+    let lines = as_change(script).diff();
+    let count = |kind| lines.iter().filter(|line| line.kind == kind).count() as i32;
+    let details = match (&script.before, &script.after) {
+        (None, _) => t("New script"),
+        (_, None) => t("Removed script"),
+        _ => t("Changed script"),
+    };
+    ScriptChangeItem {
+        path: script.path.as_str().into(),
+        details: details.into(),
+        added: count('+'),
+        removed: count('-'),
+        can_recover: script.before.is_some() && !script.has_twin,
+    }
+}
+
+fn objects_text(result: &Comparison) -> String {
+    let inside = |(path, count): &(String, usize)| match count {
+        0 => path.clone(),
+        n => format!("{path} (+{n})"),
+    };
+    let groups = [
+        (t("New objects"), result.added.iter().map(inside).collect()),
+        (
+            t("Removed objects"),
+            result.removed.iter().map(inside).collect(),
+        ),
+        (
+            t("Objects with other properties"),
+            result
+                .changed
+                .iter()
+                .map(|(path, names)| format!("{path}: {}", names.join(", ")))
+                .collect::<Vec<_>>(),
+        ),
+    ];
+    let mut text = Vec::new();
+    for (title, lines) in groups {
+        if lines.is_empty() {
+            continue;
+        }
+        text.push(format!("{title}:"));
+        text.extend(
+            lines
+                .iter()
+                .take(MAX_OBJECTS_SHOWN)
+                .map(|line| format!("  {line}")),
+        );
+        if lines.len() > MAX_OBJECTS_SHOWN {
+            text.push(format!(
+                "  {}",
+                tf("and {} more", &[&(lines.len() - MAX_OBJECTS_SHOWN)])
+            ));
+        }
+    }
+    text.join("\n")
+}
+
+/// Puts the older version of a script in the open game. It is recorded like any other change, so it
+/// can be undone.
+async fn recover_script(shared: &SharedGuiState, script: &ScriptChange) -> Result<()> {
+    let source = script
+        .before
+        .as_deref()
+        .context("There is no older version")?;
+    let path = serde_json::json!({ "path": script.path });
+    let now = match studio(shared, "read_script", path).await {
+        Ok(now) => Some(now),
+        Err(e) if e.contains("not found") => None,
+        Err(e) => anyhow::bail!(e),
+    };
+    let params = serde_json::json!({
+        "path": script.path,
+        "source": source,
+        "class_name": script.class_name,
+    });
+    let answer = studio(shared, "write_script", params.clone())
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let after = serde_json::json!({ "source": source, "class_name": script.class_name });
+    let change = Change::new(
+        "recover_script",
+        &params,
+        &answer,
+        now.as_ref(),
+        Some(&after),
+    );
+    history::record_change(&shared.paths, &change)?;
+    let edit = ScriptEdit {
+        path: &change.path,
+        class_name: &change.class_name,
+        before: change.before.as_deref(),
+        after: change.after.as_deref(),
+    };
+    project_files::mirror(&shared.paths, edit, |action, params| {
+        studio(shared, action, params)
+    })
+    .await;
+    Ok(())
 }
 
 async fn undo_change(shared: &SharedGuiState, file: &Path) -> Result<String> {

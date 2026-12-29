@@ -1,7 +1,7 @@
 //! The places and projects opened last, for the app icon's menu and the settings window.
 
 use crate::paths::AppPaths;
-use crate::rojo::Source;
+use crate::rojo::{self, Source};
 use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,12 @@ fn can_open(item: &str) -> bool {
     let lower = item.to_lowercase();
     ((lower.ends_with(".rbxl") || lower.ends_with(".rbxlx")) && Path::new(item).is_file())
         || Source::parse(item).is_some()
+}
+
+/// The project being synced right now or, if there is none, the last one opened.
+pub fn current_project(paths: &AppPaths) -> Option<Source> {
+    let serving = rojo::serving_project(paths).map(Source::Local);
+    serving.or_else(|| list(paths).iter().find_map(|item| Source::parse(item)))
 }
 
 /// Remembers a place, folder or link. Anything else, such as a login, is ignored.

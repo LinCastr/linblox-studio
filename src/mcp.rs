@@ -1,13 +1,17 @@
 use crate::bootstrap::bootstrap_and_launch;
 use crate::bridge::{
-    load_or_create_bridge_token, run_bridge_server, BridgeState, BRIDGE_TOKEN_HEADER,
-    PLAYTEST_POLL_TIMEOUT_SECS,
+    load_or_create_bridge_token, run_bridge_server, BridgeState, StudioLogEntry,
+    BRIDGE_TOKEN_HEADER, PLAYTEST_POLL_TIMEOUT_SECS,
 };
 use crate::config::AppConfig;
+use crate::game_test::{summarize, Problem};
+use crate::git;
 use crate::history;
+use crate::i18n::mark;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::project_files::{self, ScriptEdit};
+use crate::recent;
 use crate::rojo;
 use anyhow::Result;
 use serde::Deserialize;
@@ -29,7 +33,7 @@ const MCP_INSTRUCTIONS: &str = concat!(
     "2. Inspect before editing: use `get_tree`, `find_instances` (by name/class/tag), `search_scripts` (grep across all scripts), and `get_instance` / `read_script`.\n",
     "3. Prefer `patch_script` for small edits to existing scripts; use `write_script` for new scripts or full rewrites. Use `create_instance`, `set_properties`, `clone_instance`, `move_instance`, `set_lighting`, or `run_luau` for 3D/UI scene changes. All mutations record Undo steps (`undo`/`redo`).\n",
     "4. Property value formats: Vector3 = [x,y,z], Color3 = [r,g,b] (0-255 or 0-1), UDim2 = [xScale,xOffset,yScale,yOffset], CFrame = [x,y,z] or [x,y,z,rxDeg,ryDeg,rzDeg], Enum = 'Neon' or 'Enum.Material.Neon'.\n",
-    "5. Verify visually and at runtime: use `studio_screenshot` (with optional `camera_position` and `camera_look_at`) to inspect 3D/UI results, and `clear_console_output` -> `playtest_control` (start_play/stop) -> `get_console_output` to catch Luau runtime errors.\n",
+    "5. Verify visually and at runtime: use `studio_screenshot` (with optional `camera_position` and `camera_look_at`) to inspect 3D/UI results, and `clear_console_output` -> `playtest_control` (start_play/stop) -> `get_console_output` to catch Luau runtime errors. `test_game` does all of that in one step.\n",
     "6. Use `export_all_scripts` to back up all Studio scripts to Linux disk for git version control.\n",
     "7. When the place is synced from project files (Rojo), `write_script`, `patch_script`, `create_instance` and `delete_instance` also save scripts there: check `project_file` in the answer, and tell the user about any `warning` in it."
 );
@@ -45,11 +49,28 @@ struct JsonRpcRequest {
 }
 
 #[derive(Clone)]
-struct McpContext {
+pub struct McpContext {
     http: reqwest::Client,
     base_url: String,
     paths: AppPaths,
     config: AppConfig,
+}
+
+impl McpContext {
+    pub fn new(paths: &AppPaths, config: &AppConfig) -> Result<Self> {
+        let token = load_or_create_bridge_token(paths)?;
+        let headers = std::iter::once((BRIDGE_TOKEN_HEADER.parse()?, token.parse()?)).collect();
+        Ok(Self {
+            http: reqwest::Client::builder()
+                .default_headers(headers)
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(30))
+                .build()?,
+            base_url: format!("http://127.0.0.1:{}", config.ai.bridge_port),
+            paths: paths.clone(),
+            config: config.clone(),
+        })
+    }
 }
 
 /// Runs the Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
@@ -65,18 +86,7 @@ pub async fn run_mcp_stdio_server(paths: &AppPaths, config: &AppConfig) -> Resul
         let _ = run_bridge_server(port, bridge_state).await;
     });
 
-    let ctx = McpContext {
-        http: reqwest::Client::builder()
-            .default_headers(
-                std::iter::once((BRIDGE_TOKEN_HEADER.parse()?, token.parse()?)).collect(),
-            )
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(30))
-            .build()?,
-        base_url: format!("http://127.0.0.1:{port}"),
-        paths: paths.clone(),
-        config: config.clone(),
-    };
+    let ctx = McpContext::new(paths, config)?;
 
     let stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
@@ -318,6 +328,8 @@ async fn dispatch_tool_call(
         "launch_studio" => handle_launch_studio(ctx, &args).await,
         "studio_screenshot" => handle_studio_screenshot(ctx, &args).await,
         "playtest_control" => handle_playtest_control(ctx, &args).await,
+        "test_game" => handle_test_game(ctx, &args).await,
+        "draft_update_notes" => handle_update_notes(ctx),
         "export_all_scripts" => handle_export_all_scripts(ctx, &args).await,
         "get_tree" | "get_instance" | "find_instances" | "read_script" | "write_script"
         | "patch_script" | "search_scripts" | "create_instance" | "set_properties"
@@ -660,6 +672,90 @@ async fn handle_playtest_control(
         "waited_seconds": wait_secs,
         "recent_logs": logs.and_then(|v| v.get("entries").cloned()).unwrap_or_else(|| json!([]))
     }))
+}
+
+async fn is_playing(ctx: &McpContext) -> std::result::Result<bool, String> {
+    let status = handle_playtest_control(ctx, &json!({ "action": "status" })).await?;
+    Ok(status["is_running"] == json!(true))
+}
+
+/// Waits for the game to start or stop. A session that is closing may not answer, so failures are retried.
+async fn wait_until_playing(ctx: &McpContext, wanted: bool, seconds: u64) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    while tokio::time::Instant::now() < deadline {
+        if is_playing(ctx).await == Ok(wanted) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    false
+}
+
+/// Plays the game for a while and returns the errors and warnings it printed.
+pub async fn test_game(
+    ctx: &McpContext,
+    seconds: u64,
+) -> std::result::Result<Vec<Problem>, String> {
+    if is_playing(ctx).await? {
+        return Err(mark("The game is already running in Studio. Stop it and try again").into());
+    }
+    http_post_json(
+        &ctx.http,
+        &format!("{}/studio/logs/clear", ctx.base_url),
+        &json!({}),
+    )
+    .await?;
+    handle_playtest_control(ctx, &json!({ "action": "start_play" })).await?;
+    if !wait_until_playing(ctx, true, 40).await {
+        return Err(
+            mark("The game did not start. Close any message open in Studio and try again").into(),
+        );
+    }
+    tokio::time::sleep(Duration::from_secs(seconds)).await;
+    let logs = http_get_json(
+        &ctx.http,
+        &format!("{}/studio/logs?limit=500&level=all", ctx.base_url),
+    )
+    .await;
+    // The game must not stay running, whatever happened to the log.
+    let mut stopped = false;
+    for _ in 0..2 {
+        handle_playtest_control(ctx, &json!({ "action": "stop" })).await?;
+        stopped = wait_until_playing(ctx, false, 12).await;
+        if stopped {
+            break;
+        }
+    }
+    if !stopped {
+        return Err(
+            mark("The test ended, but the game is still running. Stop it in Studio").into(),
+        );
+    }
+    let entries: Vec<StudioLogEntry> =
+        serde_json::from_value(logs?["entries"].take()).map_err(|e| e.to_string())?;
+    let sourcemap = rojo::serving_project(&ctx.paths)
+        .and_then(|project| rojo::sourcemap(&ctx.paths, &project).ok());
+    Ok(summarize(&entries, sourcemap.as_ref()))
+}
+
+async fn handle_test_game(ctx: &McpContext, args: &Value) -> std::result::Result<Value, String> {
+    let seconds = args["seconds"].as_u64().unwrap_or(15).clamp(5, 60);
+    let problems = test_game(ctx, seconds).await?;
+    let errors = problems.iter().filter(|p| p.is_error).count();
+    Ok(json!({
+        "played_seconds": seconds,
+        "errors": errors,
+        "warnings": problems.len() - errors,
+        "problems": problems.iter().take(50).collect::<Vec<_>>(),
+    }))
+}
+
+fn handle_update_notes(ctx: &McpContext) -> std::result::Result<Value, String> {
+    let project = recent::current_project(&ctx.paths)
+        .ok_or("No project from GitHub or a folder was opened yet")?;
+    let folder = project.folder(&ctx.paths);
+    let notes = git::update_notes(&folder).map_err(|e| format!("{e:#}"))?;
+    Ok(json!({ "project": folder, "notes": notes }))
 }
 
 struct HyprWindow {
@@ -1051,6 +1147,21 @@ pub fn mcp_tool_definitions() -> Value {
             }
         },
         {
+            "name": "test_game",
+            "description": "Play the open game for some seconds, stop it, and get the errors and warnings it printed, each once with its count and, in synced projects, its file and line. Use it after changing scripts.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "seconds": { "type": "integer", "minimum": 5, "maximum": 60, "default": 15, "description": "How long to play" }
+                }
+            }
+        },
+        {
+            "name": "draft_update_notes",
+            "description": "Draft the update notes of the current project from its git history since the last tag, or the last week. Rewrite them for players, in their language, before showing them to the user.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
             "name": "playtest_control",
             "description": "Check RunService playtest status or trigger Play (F5), Run (F8), or Stop (Shift+F5) on Roblox Studio and collect resulting Output logs.",
             "inputSchema": {
@@ -1268,7 +1379,7 @@ mod tests {
 
         let list = handle_mcp_request(&ctx, json!(2), "tools/list", &json!({})).await;
         let tools = list["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 28);
+        assert_eq!(tools.len(), 30);
         for expected in [
             "studio_status",
             "launch_studio",

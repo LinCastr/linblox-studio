@@ -116,7 +116,7 @@ impl Source {
 }
 
 /// Safe as a folder name and as an argument for git.
-fn is_safe_name(name: &str) -> bool {
+pub fn is_safe_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with(['-', '.'])
         && name
@@ -194,7 +194,7 @@ pub async fn prepare(
     Ok(place)
 }
 
-fn git() -> Command {
+pub fn git() -> Command {
     let mut cmd = Command::new("git");
     // Without a terminal, a private repository would wait for a password forever.
     cmd.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
@@ -209,7 +209,7 @@ fn git() -> Command {
 }
 
 /// The app menu often starts programs without `~/.local/bin` in `PATH`.
-fn find_gh() -> Option<PathBuf> {
+pub fn find_gh() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .chain(dirs::home_dir().map(|home| home.join(".local/bin")))
@@ -217,7 +217,7 @@ fn find_gh() -> Option<PathBuf> {
         .find(|gh| gh.is_file() && !gh.to_string_lossy().contains('\''))
 }
 
-fn run_git(cmd: &mut Command) -> Result<Output> {
+pub fn run_git(cmd: &mut Command) -> Result<Output> {
     cmd.output()
         .context("Could not run git. Install the package \"git\" and try again")
 }

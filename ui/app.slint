@@ -5,7 +5,8 @@ import {
     ChipButton, SectionCard, StatTile, ToggleSwitch
 } from "components.slint";
 
-import { HistoryPage, CopyItem, ChangeItem, DiffRow, FindingItem } from "history.slint";
+import { HistoryPage, CopyItem, ChangeItem, DiffRow, FindingItem, ProblemItem, ScriptChangeItem } from "history.slint";
+import { ProjectsPage, ProjectFileItem } from "projects.slint";
 
 export { LaunchWindow } from "launch.slint";
 export { CopyItem, ChangeItem, DiffRow, FindingItem }
@@ -165,6 +166,38 @@ export component AppWindow inherits Window {
     callback choose-check-file();
     callback select-change(string);
     callback undo-change(string);
+    in-out property <bool> testing;
+    in-out property <string> test-summary;
+    in-out property <[ProblemItem]> problems;
+    in-out property <string> compare-first;
+    in-out property <string> compare-summary;
+    in-out property <[ScriptChangeItem]> compared-scripts;
+    in-out property <string> compared-objects;
+    in-out property <[DiffRow]> compared-diff;
+    in-out property <int> selected-script: -1;
+    callback test-game();
+    callback open-problem(string, int);
+    callback compare-copies(string, string);
+    callback select-script(int);
+    callback recover-script(int);
+
+    // Projects
+    in-out property <[string]> project-templates;
+    in-out property <[string]> project-titles;
+    in-out property <int> project-index;
+    in-out property <[ProjectFileItem]> project-files;
+    in-out property <string> project-status;
+    in-out property <bool> project-can-send;
+    in-out property <bool> project-can-publish;
+    in-out property <bool> project-working;
+    in-out property <string> project-message;
+    in-out property <string> update-notes;
+    callback create-project(string, int);
+    callback refresh-project();
+    callback send-project(string);
+    callback publish-project();
+    callback draft-notes();
+    callback copy-notes(string);
     callback refresh-cdn();
 
     // Callbacks — AI Studio
@@ -265,7 +298,7 @@ export component AppWindow inherits Window {
                     height: 188px;
 
                     Rectangle {
-                        y: 38px * (root.active-tab == 0 ? 0 : root.active-tab == 4 ? 1 : root.active-tab == 1 ? 2 : root.active-tab == 5 ? 3 : root.active-tab + 2);
+                        y: 38px * (root.active-tab == 0 ? 0 : root.active-tab == 6 ? 1 : root.active-tab == 4 ? 2 : root.active-tab == 1 ? 3 : root.active-tab == 5 ? 4 : root.active-tab + 3);
                         height: 36px;
                         border-radius: Theme.radius-md;
                         background: Theme.surface-alt;
@@ -282,6 +315,15 @@ export component AppWindow inherits Window {
                             active: root.active-tab == 0;
                             clicked => {
                                 root.active-tab = 0;
+                            }
+                        }
+                        NavItem {
+                            icon: @image-url("icons/folder.svg");
+                            label: @tr("Projects");
+                            active: root.active-tab == 6;
+                            clicked => {
+                                root.active-tab = 6;
+                                root.refresh-project();
                             }
                         }
                         NavItem {
@@ -1119,12 +1161,52 @@ export component AppWindow inherits Window {
                     check-summary: root.check-summary;
                     selected-change: root.selected-change;
                     checking: root.checking;
+                    studio-connected: root.studio-plugin-connected;
+                    testing: root.testing;
+                    test-summary: root.test-summary;
+                    problems: root.problems;
+                    compare-first <=> root.compare-first;
+                    compare-summary: root.compare-summary;
+                    compared-scripts: root.compared-scripts;
+                    compared-objects: root.compared-objects;
+                    compared-diff: root.compared-diff;
+                    selected-script: root.selected-script;
+                    test-game => { root.test-game(); }
+                    open-problem(file, line) => { root.open-problem(file, line); }
+                    compare(first, second) => { root.compare-copies(first, second); }
+                    select-script(i) => { root.select-script(i); }
+                    recover-script(i) => { root.recover-script(i); }
+                    close-comparison => { root.compare-summary = ""; }
                     refresh => { root.refresh-history(); }
                     open-copy(file) => { root.open-copy(file); }
                     check-copy(file) => { root.check-place(file); }
                     choose-check-file => { root.choose-check-file(); }
                     select-change(id) => { root.select-change(id); }
                     undo-change(id) => { root.undo-change(id); }
+                }
+
+                // ---------------- TAB 6: PROJECTS ----------------
+                if root.active-tab == 6 : ProjectsPage {
+                    templates: root.project-templates;
+                    projects: root.project-titles;
+                    project-index <=> root.project-index;
+                    files: root.project-files;
+                    status: root.project-status;
+                    can-send: root.project-can-send;
+                    can-publish: root.project-can-publish;
+                    working: root.project-working;
+                    message <=> root.project-message;
+                    notes <=> root.update-notes;
+                    create(name, template) => { root.create-project(name, template); }
+                    select-project => {
+                        root.update-notes = "";
+                        root.refresh-project();
+                    }
+                    refresh => { root.refresh-project(); }
+                    send(message) => { root.send-project(message); }
+                    publish => { root.publish-project(); }
+                    draft-notes => { root.draft-notes(); }
+                    copy-notes(notes) => { root.copy-notes(notes); }
                 }
 
                 // ---------------- TAB 4: LIVE WORKSPACE (NATIVE STUDIO COMPANION) ----------------
@@ -1520,6 +1602,13 @@ export component AppWindow inherits Window {
         interval: 5s;
         running: root.active-tab == 5;
         triggered => { root.refresh-history(); }
+    }
+
+    // Files are saved in other programs while the page is open
+    Timer {
+        interval: 5s;
+        running: root.active-tab == 6 && !root.project-working;
+        triggered => { root.refresh-project(); }
     }
 
     // Success messages leave on their own; errors stay until dismissed

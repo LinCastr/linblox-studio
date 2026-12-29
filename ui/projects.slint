@@ -1,0 +1,156 @@
+import { ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { PrimaryButton, SecondaryButton, SectionCard } from "components.slint";
+
+export struct ProjectFileItem {
+    // "+", "-" or "~"
+    kind: string,
+    path: string,
+}
+
+export component ProjectsPage inherits VerticalLayout {
+    in property <[string]> templates;
+    in property <[string]> projects;
+    in-out property <int> project-index;
+    in property <[ProjectFileItem]> files;
+    in property <string> status;
+    in property <bool> can-send;
+    in property <bool> can-publish;
+    in property <bool> working;
+    in-out property <string> message;
+    in-out property <string> notes;
+
+    callback create(string, int);
+    callback select-project();
+    callback refresh();
+    callback send(string);
+    callback publish();
+    callback draft-notes();
+    callback copy-notes(string);
+
+    padding: 24px;
+    spacing: 18px;
+    alignment: start;
+
+    SectionCard {
+        title: @tr("New Project");
+        subtitle: @tr("Creates a game with its scripts in files, ready to edit, share with friends and send to GitHub.");
+
+        HorizontalLayout {
+            spacing: 10px;
+            project-name := LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: @tr("Name of the game");
+            }
+            template := ComboBox {
+                width: 220px;
+                model: root.templates;
+            }
+            PrimaryButton {
+                label: @tr("Create and Open");
+                enabled: project-name.text != "" && !root.working;
+                clicked => { root.create(project-name.text, template.current-index); }
+            }
+        }
+    }
+
+    SectionCard {
+        title: @tr("Send to GitHub");
+        subtitle: @tr("Saves your changes and joins them with what your friends sent. If two people changed the same lines, nothing is lost and you are told.");
+
+        if root.projects.length == 0 : Text {
+            text: @tr("Create a project above, or open one from GitHub in the Studio page.");
+            font-size: 12.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        if root.projects.length > 0 : HorizontalLayout {
+            spacing: 10px;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: root.projects;
+                current-index <=> root.project-index;
+                selected => { root.select-project(); }
+            }
+            SecondaryButton {
+                label: @tr("Refresh");
+                enabled: !root.working;
+                clicked => { root.refresh(); }
+            }
+        }
+
+        if root.status != "" : Text {
+            text: root.status;
+            font-size: 12.5px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        if root.files.length > 0 : ListView {
+            height: min(220px, root.files.length * 22px);
+            for file in root.files : Rectangle {
+                height: 22px;
+                Text {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: file.kind + "  " + file.path;
+                    font-family: "monospace";
+                    font-size: 12px;
+                    color: file.kind == "+" ? Theme.success : file.kind == "-" ? Theme.danger-text : Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.can-send : HorizontalLayout {
+            spacing: 10px;
+            LineEdit {
+                horizontal-stretch: 1;
+                text <=> root.message;
+                placeholder-text: @tr("What did you change?");
+                enabled: !root.working;
+            }
+            PrimaryButton {
+                label: root.working ? @tr("Working...") : @tr("Send");
+                enabled: !root.working && (root.message != "" || root.files.length == 0);
+                clicked => { root.send(root.message); }
+            }
+        }
+
+        if root.can-publish : HorizontalLayout {
+            alignment: start;
+            PrimaryButton {
+                label: root.working ? @tr("Working...") : @tr("Create Private Repository");
+                enabled: !root.working;
+                clicked => { root.publish(); }
+            }
+        }
+    }
+
+    if root.projects.length > 0 : SectionCard {
+        title: @tr("Update Notes");
+        subtitle: @tr("A draft made from what you sent since the last version, or in the last week. Edit it before showing it to players.");
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            SecondaryButton {
+                label: @tr("Write Draft");
+                clicked => { root.draft-notes(); }
+            }
+            if root.notes != "" : SecondaryButton {
+                label: @tr("Copy");
+                clicked => { root.copy-notes(root.notes); }
+            }
+        }
+
+        if root.notes != "" : TextEdit {
+            height: 220px;
+            text <=> root.notes;
+            wrap: word-wrap;
+        }
+    }
+}
