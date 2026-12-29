@@ -346,6 +346,7 @@ pub async fn prepare_prefix(
     config: &AppConfig,
     on_progress: Option<ProgressCallback>,
 ) -> Result<()> {
+    replace_other_wineserver(bins, paths, config)?;
     let first_init = !paths.prefix_dir.join("system.reg").exists();
     fs::create_dir_all(&paths.prefix_dir)?;
     fs::create_dir_all(&paths.appdata_dir)?;
@@ -653,6 +654,7 @@ pub fn spawn_studio_process(
         );
     }
 
+    replace_other_wineserver(bins, paths, config)?;
     let env = build_wine_env(paths, config);
     let (translated_args, is_auth_callback) = translate_studio_args(raw_args);
 
@@ -765,6 +767,76 @@ pub fn spawn_wine_utility(
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum OtherWine {
+    Nothing,
+    Stop,
+    StudioIsOpen,
+}
+
+/// Wine programs refuse to start while a `wineserver` of another version runs in the same prefix.
+fn other_wine(running: Option<&str>, ours: &str, studio_open: bool) -> OtherWine {
+    match running {
+        Some(version) if version != ours && studio_open => OtherWine::StudioIsOpen,
+        Some(version) if version != ours => OtherWine::Stop,
+        _ => OtherWine::Nothing,
+    }
+}
+
+/// Stops a server left behind by another Wine version. It can outlive Studio for hours, because
+/// Studio's helper programs keep it running, and it would make every launch fail after a Wine update.
+fn replace_other_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfig) -> Result<()> {
+    let version = |server: &Path| {
+        let out = Command::new(server).arg("-v").output().ok()?;
+        let text = [out.stdout, out.stderr].concat();
+        Some(String::from_utf8_lossy(&text).trim().to_string()).filter(|text| !text.is_empty())
+    };
+    let programs = programs_in_prefix(&paths.prefix_dir);
+    let is_server = |proc: &&PathBuf| {
+        let exe = fs::read_link(proc.join("exe")).unwrap_or_default();
+        exe.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("wineserver"))
+    };
+    // `/proc/<pid>/exe` still runs after an update deleted the file.
+    let running = programs
+        .iter()
+        .find(is_server)
+        .and_then(|proc| version(&proc.join("exe")));
+    let Some(ours) = version(&bins.wineserver) else {
+        return Ok(());
+    };
+    let studio_open = programs.iter().any(|proc| {
+        let command = fs::read(proc.join("cmdline")).unwrap_or_default();
+        String::from_utf8_lossy(&command).contains("RobloxStudioBeta.exe")
+    });
+    match other_wine(running.as_deref(), &ours, studio_open) {
+        OtherWine::Nothing => Ok(()),
+        OtherWine::Stop => {
+            tracing::info!("Stopping {} left running before using {ours}", running.unwrap_or_default());
+            kill_wineserver(bins, paths, config)
+        }
+        OtherWine::StudioIsOpen => bail!(
+            "Roblox Studio is open with another Wine version. Save your work, close Studio and try again."
+        ),
+    }
+}
+
+/// The `/proc` folders of the programs that use this Wine prefix.
+fn programs_in_prefix(prefix: &Path) -> Vec<PathBuf> {
+    let wanted = [b"WINEPREFIX=", prefix.as_os_str().as_encoded_bytes()].concat();
+    let processes = fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path());
+    processes
+        .filter(|proc| {
+            let env = fs::read(proc.join("environ")).unwrap_or_default();
+            env.split(|byte| *byte == 0).any(|var| var == wanted)
+        })
+        .collect()
+}
+
 pub fn kill_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfig) -> Result<()> {
     let env = build_wine_env(paths, config);
     let _ = Command::new(&bins.wineserver).arg("-k").envs(&env).status();
@@ -837,6 +909,33 @@ pub fn reset_studio_auth_cache(paths: &AppPaths) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_of_another_wine_is_stopped_only_when_studio_is_closed() {
+        let ours = "Wine 11.22";
+        assert_eq!(other_wine(None, ours, false), OtherWine::Nothing);
+        assert_eq!(other_wine(Some(ours), ours, true), OtherWine::Nothing);
+        assert_eq!(other_wine(Some("Wine 11.23"), ours, false), OtherWine::Stop);
+        assert_eq!(
+            other_wine(Some("Wine 11.23"), ours, true),
+            OtherWine::StudioIsOpen
+        );
+    }
+
+    #[test]
+    fn programs_are_found_by_their_prefix() {
+        let prefix = std::env::temp_dir().join(format!("linblox-prefix-{}", std::process::id()));
+        let mut program = Command::new("sleep")
+            .arg("30")
+            .env("WINEPREFIX", &prefix)
+            .spawn()
+            .unwrap();
+        let found = programs_in_prefix(&prefix);
+        program.kill().unwrap();
+        program.wait().unwrap();
+        assert_eq!(found, [PathBuf::from(format!("/proc/{}", program.id()))]);
+        assert!(programs_in_prefix(&prefix.join("other")).is_empty());
+    }
 
     #[test]
     fn translates_auth_and_place_file_arguments() {
