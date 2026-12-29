@@ -24,6 +24,15 @@ This checks the download, installs the app for your user only and adds **Linblox
 2. Move it to a folder where it can stay and allow it to run: `chmod +x Linblox-Studio-x86_64.AppImage`
 3. Open it and press **Launch Roblox Studio**. This also adds it to your app menu and lets the browser login return to Studio.
 
+### Option 3: a package for your system
+
+| System | File | Install it with |
+| --- | --- | --- |
+| Arch, CachyOS, EndeavourOS, Manjaro | [linblox-studio-x86_64.pkg.tar.zst](https://github.com/LinCastr/linblox-studio/releases/latest/download/linblox-studio-x86_64.pkg.tar.zst) | `sudo pacman -U linblox-studio-x86_64.pkg.tar.zst` |
+| Fedora | [linblox-studio-x86_64.rpm](https://github.com/LinCastr/linblox-studio/releases/latest/download/linblox-studio-x86_64.rpm) | `sudo dnf install ./linblox-studio-x86_64.rpm` |
+
+Remove it with `sudo pacman -R linblox-studio` or `sudo dnf remove linblox-studio`. To update, install the new file the same way.
+
 ## Use
 
 1. Open **Linblox Studio** from your app menu. The first time, a small window shows the progress while Roblox Studio is downloaded and Wine is set up. This can take several minutes.
@@ -60,7 +69,7 @@ Still broken? Open **FFlags & Logs** in the settings and press **Save Diagnostic
 
 You get a notification when a new version is out. Press **Update Now** in the settings window, or run `linblox-studio update`.
 
-To uninstall and keep your projects, settings and Wine data:
+If you installed a package, see [Option 3](#option-3-a-package-for-your-system). Otherwise, to uninstall and keep your projects, settings and Wine data:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LinCastr/linblox-studio/main/scripts/install.sh | bash -s -- --uninstall

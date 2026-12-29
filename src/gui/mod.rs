@@ -10,7 +10,7 @@ use crate::diagnostics;
 use crate::gpu::{detect_gpus, select_gpu, GpuCard};
 use crate::logs::{read_log_tail, redact};
 use crate::mcp::send_hyprland_shortcut;
-use crate::paths::{self_executable_path, AppPaths};
+use crate::paths::{runs_from_package, self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
 use crate::prefabs::{build_prefab_blueprint, PrefabKind};
 use crate::rbxlx::{rebuild_project_from_disk, write_project_to_disk};
@@ -1233,6 +1233,17 @@ fn wire_updater_callbacks(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<Shared
                 trigger_update_check(ui_weak.clone(), &rt, &shared, false);
                 return;
             };
+            if runs_from_package() {
+                let _ = Command::new("xdg-open").arg(&info.release_url).spawn();
+                if let Some(w) = ui_weak.upgrade() {
+                    show_toast(
+                        &w,
+                        "Download the new package from the page that opened.",
+                        false,
+                    );
+                }
+                return;
+            }
 
             if let Some(w) = ui_weak.upgrade() {
                 w.set_busy(true);

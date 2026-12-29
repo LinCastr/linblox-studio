@@ -1,0 +1,19 @@
+# Packs the program that was already built. Run it through scripts/build-package.sh.
+pkgname=linblox-studio
+pkgver="${LINBLOX_VERSION:?use scripts/build-package.sh arch}"
+pkgrel=1
+pkgdesc="Roblox Studio on Linux through Wine, with tools for AI assistants (unofficial)"
+arch=(x86_64)
+url="https://github.com/LinCastr/linblox-studio"
+license=(MIT)
+depends=(fontconfig gcc-libs glibc hicolor-icon-theme libx11 libxcursor libxi libxkbcommon
+         vulkan-icd-loader wayland xdg-utils)
+optdepends=("wine: use the system Wine instead of the downloaded one"
+            "grim: let AI assistants see Studio on Hyprland"
+            "wl-clipboard: copy logs on Wayland"
+            "xclip: copy logs on X11")
+options=(!strip !debug)
+
+package() {
+  "$LINBLOX_ROOT/scripts/stage-package.sh" "$LINBLOX_PROGRAM" "$pkgdir"
+}

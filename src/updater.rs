@@ -1,5 +1,5 @@
 use crate::cdn::{ProgressCallback, ProgressEvent};
-use crate::paths::self_executable_path;
+use crate::paths::{runs_from_package, self_executable_path};
 use anyhow::{anyhow, bail, Context, Result};
 use flate2::read::GzDecoder;
 use futures_util::StreamExt;
@@ -145,6 +145,12 @@ pub async fn perform_self_update(
     info: &UpdateInfo,
     on_progress: Option<ProgressCallback>,
 ) -> Result<PathBuf> {
+    if runs_from_package() {
+        bail!(
+            "This copy was installed as a package. Download the new package from {} and install it.",
+            info.release_url
+        );
+    }
     let target_path = self_executable_path()?;
     let target_dir = target_path.parent().ok_or_else(|| {
         anyhow!(

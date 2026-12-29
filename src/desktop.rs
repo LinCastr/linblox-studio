@@ -1,3 +1,4 @@
+use crate::paths::runs_from_package;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,27 +9,27 @@ pub const DESKTOP_FILE_NAME: &str = "linblox-studio.desktop";
 pub const STUDIO_ICON_SVG: &str = include_str!("../packaging/linblox-studio.svg");
 pub const STUDIO_ICON_PNG: &[u8] = include_bytes!("../packaging/linblox-studio.png");
 
-const MIME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-roblox-place">
-    <comment>Roblox Place File</comment>
-    <glob pattern="*.rbxl"/>
-    <glob pattern="*.rbxlx"/>
-  </mime-type>
-  <mime-type type="application/x-roblox-model">
-    <comment>Roblox Model File</comment>
-    <glob pattern="*.rbxm"/>
-    <glob pattern="*.rbxmx"/>
-  </mime-type>
-</mime-info>
-"#;
+const MIME_XML: &str = include_str!("../packaging/linblox-studio-mime.xml");
+
+const HANDLED_TYPES: [&str; 4] = [
+    "x-scheme-handler/roblox-studio",
+    "x-scheme-handler/roblox-studio-auth",
+    "application/x-roblox-place",
+    "application/x-roblox-model",
+];
+
+/// Where a distribution package puts the app menu entry.
+fn packaged_entry_path() -> PathBuf {
+    Path::new("/usr/share/applications").join(DESKTOP_FILE_NAME)
+}
 
 pub fn desktop_entry_path() -> Option<PathBuf> {
     dirs::data_dir().map(|d| d.join("applications").join(DESKTOP_FILE_NAME))
 }
 
 pub fn is_desktop_registered() -> bool {
-    desktop_entry_path().map(|p| p.exists()).unwrap_or(false)
+    let personal = desktop_entry_path().is_some_and(|path| path.exists());
+    personal || (runs_from_package() && packaged_entry_path().exists())
 }
 
 /// Registers the app menu icon and browser login on first use, and repairs an icon left behind by a
@@ -36,6 +37,19 @@ pub fn is_desktop_registered() -> bool {
 pub fn ensure_desktop_integration() -> Result<()> {
     let exe = crate::paths::self_executable_path()?;
     let current = desktop_entry_path().and_then(|p| fs::read_to_string(p).ok());
+    if runs_from_package() {
+        // A login that can't find its way back is the one thing worth checking on every start.
+        let handler = Command::new("xdg-mime")
+            .args(["query", "default", HANDLED_TYPES[1]])
+            .output();
+        let handler = handler.map(|out| out.stdout).unwrap_or_default();
+        let is_ours = String::from_utf8_lossy(&handler).trim() == DESKTOP_FILE_NAME;
+        let hidden_by_old_copy = current.is_some() && entry_needs_refresh(current.as_deref(), &exe);
+        if !is_ours || hidden_by_old_copy {
+            install_desktop_integration(&exe)?;
+        }
+        return Ok(());
+    }
     if entry_needs_refresh(current.as_deref(), &exe) {
         install_desktop_integration(&exe)?;
     }
@@ -87,7 +101,17 @@ fn desktop_entry_contents(binary_path: &Path) -> String {
 
 /// Installs the `.desktop` entry, scalable SVG icon, MIME file associations (`.rbxl`, `.rbxm`),
 /// and registers `roblox-studio://` + `roblox-studio-auth://` OAuth browser callbacks via `xdg-mime`.
+///
+/// A distribution package already brings the files, so only the choice of default app is made then.
 pub fn install_desktop_integration(binary_path: &Path) -> Result<PathBuf> {
+    if runs_from_package() {
+        // An entry written by an older copy would hide the one from the package.
+        if let Some(old) = desktop_entry_path().filter(|path| path.exists()) {
+            fs::remove_file(old)?;
+        }
+        make_default_app();
+        return Ok(packaged_entry_path());
+    }
     let data_dir = dirs::data_dir().context("Could not locate ~/.local/share")?;
     let apps_dir = data_dir.join("applications");
     let icons_svg_dir = data_dir
@@ -123,16 +147,7 @@ pub fn install_desktop_integration(binary_path: &Path) -> Result<PathBuf> {
         let _ = fs::remove_file(legacy);
     }
 
-    for mime in [
-        "x-scheme-handler/roblox-studio",
-        "x-scheme-handler/roblox-studio-auth",
-        "application/x-roblox-place",
-        "application/x-roblox-model",
-    ] {
-        let _ = Command::new("xdg-mime")
-            .args(["default", DESKTOP_FILE_NAME, mime])
-            .status();
-    }
+    make_default_app();
 
     let _ = Command::new("update-desktop-database")
         .arg(&apps_dir)
@@ -146,6 +161,14 @@ pub fn install_desktop_integration(binary_path: &Path) -> Result<PathBuf> {
         .status();
 
     Ok(desktop_path)
+}
+
+fn make_default_app() {
+    for mime in HANDLED_TYPES {
+        let _ = Command::new("xdg-mime")
+            .args(["default", DESKTOP_FILE_NAME, mime])
+            .status();
+    }
 }
 
 #[cfg(test)]
@@ -202,5 +225,14 @@ mod tests {
             action.contains("Exec=\"/opt/My Apps/linblox-studio\" gui\n"),
             "{entry}"
         );
+
+        let packaged = include_str!("../packaging/linblox-studio.desktop");
+        let (main, action) = packaged.split_once("[Desktop Action Manager]").unwrap();
+        assert!(
+            main.contains("Exec=linblox-studio launch %u\n"),
+            "{packaged}"
+        );
+        assert!(main.contains("Actions=Manager;\n"), "{packaged}");
+        assert!(action.contains("Exec=linblox-studio gui\n"), "{packaged}");
     }
 }

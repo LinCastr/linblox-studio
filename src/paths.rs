@@ -127,6 +127,15 @@ pub fn self_executable_path() -> Result<PathBuf> {
     Ok(exe)
 }
 
+/// Whether the package manager installed this copy, and so also updates and removes it.
+pub fn runs_from_package() -> bool {
+    self_executable_path().is_ok_and(|exe| belongs_to_package(&exe))
+}
+
+fn belongs_to_package(exe: &Path) -> bool {
+    exe.starts_with("/usr") && !exe.starts_with("/usr/local")
+}
+
 fn resolve_appimage_or_exe(
     current_exe: &Path,
     appimage_env: Option<&Path>,
@@ -165,6 +174,18 @@ pub fn linux_to_wine_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_system_folders_belong_to_the_package_manager() {
+        assert!(belongs_to_package(Path::new("/usr/bin/linblox-studio")));
+        for own in [
+            "/usr/local/bin/linblox-studio",
+            "/home/a/.local/bin/linblox-studio",
+            "/opt/x",
+        ] {
+            assert!(!belongs_to_package(Path::new(own)), "{own}");
+        }
+    }
 
     #[test]
     fn write_private_restricts_new_and_existing_files() {
