@@ -30,6 +30,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
+mod history;
 pub mod launch;
 
 slint::include_modules!();
@@ -98,6 +99,7 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     wire_settings_callbacks(&ui, &rt, &shared);
     wire_updater_callbacks(&ui, &rt, &shared);
     wire_fflags_and_log_callbacks(&ui, &shared);
+    history::wire(&ui, &rt, &shared);
 
     // Lightweight heartbeat observer to keep Studio Live badge up to date
     {
@@ -1467,33 +1469,40 @@ fn run_studio_task(
     });
 }
 
-/// Opens the project like the app icon does, in a process that lives as long as Studio and keeps
+/// Opens a place or project like the app icon does, in a process that lives as long as Studio and keeps
 /// syncing after this window is closed.
-fn open_rojo_project(ui_weak: &Weak<AppWindow>, link: &str) {
-    let result = if Source::parse(link).is_none() {
-        Err("This is not a GitHub repository or a folder with a Rojo project.".to_string())
-    } else {
-        self_executable_path()
-            .and_then(|exe| {
-                Command::new(exe)
-                    .args(["launch", "--", link.trim()])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .spawn()
-                    .map_err(Into::into)
-            })
-            .map_err(|e| format!("Could not open the project: {e:#}"))
-    };
-    let (message, failed) = match result {
+fn open_like_the_icon(ui_weak: &Weak<AppWindow>, item: &str) {
+    let started = self_executable_path().and_then(|exe| {
+        Command::new(exe)
+            .args(["launch", "--", item.trim()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .map_err(Into::into)
+    });
+    let (message, failed) = match started {
         Ok(_) => (
-            "Opening the project. Studio will appear in a moment.".to_string(),
+            "Opening. Studio will appear in a moment.".to_string(),
             false,
         ),
-        Err(message) => (message, true),
+        Err(e) => (format!("Could not open it: {e:#}"), true),
     };
     update_ui(ui_weak, move |w| {
         append_log(&w, &message);
         show_toast(&w, &message, failed);
+    });
+}
+
+fn open_rojo_project(ui_weak: &Weak<AppWindow>, link: &str) {
+    if Source::parse(link).is_some() {
+        return open_like_the_icon(ui_weak, link);
+    }
+    update_ui(ui_weak, |w| {
+        show_toast(
+            &w,
+            "This is not a GitHub repository or a folder with a Rojo project.",
+            true,
+        );
     });
 }
 
@@ -1646,7 +1655,7 @@ fn refresh_local_projects(ui: &AppWindow, projects_dir: &Path) {
     if let Ok(entries) = fs::read_dir(projects_dir) {
         let mut dirs_list: Vec<PathBuf> = entries
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.is_dir())
+            .filter(|p| p.join("linblox.project.json").is_file())
             .collect();
         dirs_list.sort();
 

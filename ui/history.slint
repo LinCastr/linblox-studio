@@ -1,0 +1,283 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { PrimaryButton, SecondaryButton, SectionCard } from "components.slint";
+
+export struct CopyItem {
+    game: string,
+    details: string,
+    file: string,
+}
+
+export struct ChangeItem {
+    id: string,
+    title: string,
+    path: string,
+    when: string,
+    added: int,
+    removed: int,
+    can-undo: bool,
+    undone: bool,
+}
+
+export struct DiffRow {
+    // "+", "-", " " or "…" for skipped lines
+    kind: string,
+    text: string,
+}
+
+export struct FindingItem {
+    serious: bool,
+    title: string,
+    advice: string,
+    places: string,
+}
+
+export component HistoryPage inherits VerticalLayout {
+    in property <[CopyItem]> copies;
+    in property <[ChangeItem]> changes;
+    in property <[DiffRow]> diff;
+    in property <[FindingItem]> findings;
+    in property <string> check-summary;
+    in property <string> selected-change;
+    in property <bool> checking;
+
+    callback refresh();
+    callback open-copy(string);
+    callback check-copy(string);
+    callback choose-check-file();
+    callback select-change(string);
+    callback undo-change(string);
+
+    padding: 24px;
+    spacing: 18px;
+    alignment: start;
+
+    SectionCard {
+        title: @tr("Check Before Publishing");
+        subtitle: @tr("Finds scripts with errors, loose parts, hidden code and screens that don't fit on phones. Nothing is changed or sent.");
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            PrimaryButton {
+                label: root.checking ? @tr("Checking...") : @tr("Check Latest Copy");
+                enabled: !root.checking && root.copies.length > 0;
+                clicked => { root.check-copy(root.copies[0].file); }
+            }
+            SecondaryButton {
+                label: @tr("Choose File");
+                enabled: !root.checking;
+                clicked => { root.choose-check-file(); }
+            }
+        }
+
+        if root.check-summary != "" : Text {
+            text: root.check-summary;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+
+        for finding in root.findings : Rectangle {
+            background: Theme.surface-alt;
+            border-radius: Theme.radius-md;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+                Text {
+                    text: finding.title;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: finding.serious ? Theme.danger-text : Theme.warning;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: finding.advice;
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                if finding.places != "" : Text {
+                    text: finding.places;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    SectionCard {
+        title: @tr("Copies of Your Games");
+        subtitle: @tr("Saved while Studio is open. Opening a copy creates a new file, so your current game stays as it is.");
+
+        if root.copies.length == 0 : Text {
+            text: @tr("No copies yet. The first one appears about 5 minutes after you start editing a game.");
+            font-size: 12.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        if root.copies.length > 0 : ListView {
+            height: min(260px, root.copies.length * 54px);
+            for item in root.copies : Rectangle {
+                height: 54px;
+                Rectangle {
+                    y: 0;
+                    height: 48px;
+                    background: Theme.surface-alt;
+                    border-radius: Theme.radius-md;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: item.game;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.details;
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        SecondaryButton {
+                            label: @tr("Check");
+                            height: 30px;
+                            enabled: !root.checking;
+                            clicked => { root.check-copy(item.file); }
+                        }
+                        SecondaryButton {
+                            label: @tr("Open Copy");
+                            height: 30px;
+                            clicked => { root.open-copy(item.file); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SectionCard {
+        title: @tr("What the AI Changed");
+        subtitle: @tr("Every change an assistant made through Linblox Studio. Select one to compare before and after.");
+
+        HorizontalLayout {
+            alignment: start;
+            SecondaryButton {
+                label: @tr("Refresh");
+                height: 30px;
+                clicked => { root.refresh(); }
+            }
+        }
+
+        if root.changes.length == 0 : Text {
+            text: @tr("No changes yet. Connect an assistant in AI Studio to start.");
+            font-size: 12.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        if root.changes.length > 0 : ListView {
+            height: min(270px, root.changes.length * 54px);
+            for item in root.changes : Rectangle {
+                height: 54px;
+                Rectangle {
+                    y: 0;
+                    height: 48px;
+                    background: touch.has-hover || item.id == root.selected-change ? Theme.surface-hover : Theme.surface-alt;
+                    border-radius: Theme.radius-md;
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-change(item.id); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: item.path == "" ? item.title : item.path;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.title + " · " + item.when;
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        if item.added > 0 : Text {
+                            text: "+" + item.added;
+                            font-size: 12.5px;
+                            color: Theme.success;
+                            vertical-alignment: center;
+                        }
+                        if item.removed > 0 : Text {
+                            text: "−" + item.removed;
+                            font-size: 12.5px;
+                            color: Theme.danger-text;
+                            vertical-alignment: center;
+                        }
+                        if item.undone : Text {
+                            text: @tr("Undone");
+                            font-size: 12.5px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        if item.can-undo : SecondaryButton {
+                            label: @tr("Undo");
+                            height: 30px;
+                            clicked => { root.undo-change(item.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.selected-change != "" : Rectangle {
+            background: Theme.bg;
+            border-radius: Theme.radius-md;
+            height: min(320px, root.diff.length * 19px + 16px);
+            clip: true;
+            ListView {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 16px;
+                for line in root.diff : Rectangle {
+                    height: 19px;
+                    background: line.kind == "+" ? Theme.success.with-alpha(14%) : line.kind == "-" ? Theme.danger.with-alpha(16%) : transparent;
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: line.kind + " " + line.text;
+                        font-family: "monospace";
+                        font-size: 12px;
+                        color: line.kind == "+" ? Theme.success : line.kind == "-" ? Theme.danger-text : Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -5,7 +5,16 @@ import {
     ChipButton, SectionCard, StatTile, ToggleSwitch
 } from "components.slint";
 
+import { HistoryPage, CopyItem, ChangeItem, DiffRow, FindingItem } from "history.slint";
+
 export { LaunchWindow } from "launch.slint";
+export { CopyItem, ChangeItem, DiffRow, FindingItem }
+
+export struct RecentItem {
+    title: string,
+    item: string,
+    is-project: bool,
+}
 
 export struct ProjectItem {
     name: string,
@@ -137,6 +146,24 @@ export component AppWindow inherits Window {
     callback open-place-file();
     callback open-rojo-project(string);
     callback choose-rojo-folder();
+    callback open-recent(string);
+    callback edit-scripts(string);
+
+    // History & Checks
+    in-out property <[RecentItem]> recent-items: [];
+    in-out property <[CopyItem]> place-copies: [];
+    in-out property <[ChangeItem]> ai-changes: [];
+    in-out property <[DiffRow]> change-diff: [];
+    in-out property <[FindingItem]> check-findings: [];
+    in-out property <string> check-summary: "";
+    in-out property <string> selected-change: "";
+    in-out property <bool> checking: false;
+    callback refresh-history();
+    callback open-copy(string);
+    callback check-place(string);
+    callback choose-check-file();
+    callback select-change(string);
+    callback undo-change(string);
     callback refresh-cdn();
 
     // Callbacks — AI Studio
@@ -182,6 +209,7 @@ export component AppWindow inherits Window {
     callback ws-run-command();
     callback ws-refresh-output();
     callback ws-clear-output();
+    callback ws-edit-last-error();
     callback ws-undo();
     callback ws-redo();
     callback ws-playtest(string);
@@ -232,7 +260,7 @@ export component AppWindow inherits Window {
                     height: 188px;
 
                     Rectangle {
-                        y: 38px * (root.active-tab == 0 ? 0 : root.active-tab == 4 ? 1 : root.active-tab + 1);
+                        y: 38px * (root.active-tab == 0 ? 0 : root.active-tab == 4 ? 1 : root.active-tab == 1 ? 2 : root.active-tab == 5 ? 3 : root.active-tab + 2);
                         height: 36px;
                         border-radius: Theme.radius-md;
                         background: Theme.surface-alt;
@@ -267,6 +295,15 @@ export component AppWindow inherits Window {
                             active: root.active-tab == 1;
                             clicked => {
                                 root.active-tab = 1;
+                            }
+                        }
+                        NavItem {
+                            icon: @image-url("icons/history.svg");
+                            label: "History & Checks";
+                            active: root.active-tab == 5;
+                            clicked => {
+                                root.active-tab = 5;
+                                root.refresh-history();
                             }
                         }
                         NavItem {
@@ -369,6 +406,7 @@ export component AppWindow inherits Window {
                 // ---------------- TAB 0: STUDIO DASHBOARD ----------------
                 if root.active-tab == 0 : VerticalLayout {
                     padding: 24px;
+                    alignment: start;
                     spacing: 18px;
 
                     // Page header
@@ -442,6 +480,49 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    if root.recent-items.length > 0 : SectionCard {
+                        title: "Recent";
+                        subtitle: "Also in the menu of the app icon.";
+
+                        for recent in root.recent-items : Rectangle {
+                            background: Theme.surface-alt;
+                            border-radius: Theme.radius-md;
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: recent.title;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: recent.item;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                                if recent.is-project : SecondaryButton {
+                                    label: "Edit Scripts";
+                                    height: 30px;
+                                    clicked => { root.edit-scripts(recent.item); }
+                                }
+                                SecondaryButton {
+                                    label: "Open";
+                                    height: 30px;
+                                    min-width: 74px;
+                                    clicked => { root.open-recent(recent.item); }
+                                }
+                            }
+                        }
+                    }
+
                     // Status Grid (2 rows x 2 cols)
                     HorizontalLayout {
                         spacing: 14px;
@@ -510,6 +591,7 @@ export component AppWindow inherits Window {
                 // ---------------- TAB 1: AI STUDIO ----------------
                 if root.active-tab == 1 : VerticalLayout {
                     padding: 24px;
+                    alignment: start;
                     spacing: 18px;
 
                     SectionCard {
@@ -709,6 +791,7 @@ export component AppWindow inherits Window {
                 // ---------------- TAB 2: SETTINGS & WINE ----------------
                 if root.active-tab == 2 : VerticalLayout {
                     padding: 24px;
+                    alignment: start;
                     spacing: 18px;
 
                     SectionCard {
@@ -986,6 +1069,23 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                }
+
+                // ---------------- TAB 5: HISTORY & CHECKS ----------------
+                if root.active-tab == 5 : HistoryPage {
+                    copies: root.place-copies;
+                    changes: root.ai-changes;
+                    diff: root.change-diff;
+                    findings: root.check-findings;
+                    check-summary: root.check-summary;
+                    selected-change: root.selected-change;
+                    checking: root.checking;
+                    refresh => { root.refresh-history(); }
+                    open-copy(file) => { root.open-copy(file); }
+                    check-copy(file) => { root.check-place(file); }
+                    choose-check-file => { root.choose-check-file(); }
+                    select-change(id) => { root.select-change(id); }
+                    undo-change(id) => { root.undo-change(id); }
                 }
 
                 // ---------------- TAB 4: LIVE WORKSPACE (NATIVE STUDIO COMPANION) ----------------
@@ -1272,6 +1372,12 @@ export component AppWindow inherits Window {
                                 height: 32px;
                                 min-width: 90px;
                                 clicked => { root.ws-run-command(); }
+                            }
+                            SecondaryButton {
+                                label: "Edit Last Error";
+                                height: 32px;
+                                min-width: 110px;
+                                clicked => { root.ws-edit-last-error(); }
                             }
                             SecondaryButton {
                                 label: "Clear Output";

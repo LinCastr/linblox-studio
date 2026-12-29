@@ -1,0 +1,341 @@
+//! Recent places, copies of games, what the AI changed, and the check before publishing.
+
+use super::{
+    open_like_the_icon, show_toast, update_ui, AppWindow, ChangeItem, CopyItem, DiffRow,
+    FindingItem, RecentItem, SharedGuiState,
+};
+use crate::bootstrap::build_http_client;
+use crate::check::check_file;
+use crate::history::{self, Change};
+use crate::paths::AppPaths;
+use crate::rojo::{self, Source};
+use crate::{editor, recent};
+use anyhow::{Context, Result};
+use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+use tokio::runtime::Runtime;
+
+const MAX_DIFF_LINES: usize = 1000;
+const MAX_PLACES_SHOWN: usize = 6;
+
+fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+pub fn wire(ui: &AppWindow, rt: &Arc<Runtime>, shared: &Arc<SharedGuiState>) {
+    let paths = &shared.paths;
+    refresh_recent(ui, paths);
+
+    ui.on_open_recent({
+        let weak = ui.as_weak();
+        move |item| open_like_the_icon(&weak, &item)
+    });
+    ui.on_edit_scripts({
+        let (weak, rt, paths) = (ui.as_weak(), rt.clone(), paths.clone());
+        move |item| {
+            let (weak, paths) = (weak.clone(), paths.clone());
+            rt.spawn(async move {
+                let result = edit_scripts(&paths, &item).await;
+                report(&weak, result.map(|_| "Opening your scripts.".to_string()));
+            });
+        }
+    });
+    ui.on_ws_edit_last_error({
+        let (weak, rt, shared) = (ui.as_weak(), rt.clone(), shared.clone());
+        move || {
+            let (weak, shared) = (weak.clone(), shared.clone());
+            rt.spawn(async move {
+                let result = edit_last_error(&shared).await;
+                report(&weak, result.map(|_| "Opening the script.".to_string()));
+            });
+        }
+    });
+
+    ui.on_refresh_history({
+        let (weak, paths) = (ui.as_weak(), paths.clone());
+        move || {
+            if let Some(w) = weak.upgrade() {
+                refresh_history(&w, &paths);
+            }
+        }
+    });
+    ui.on_open_copy({
+        let (weak, paths) = (ui.as_weak(), paths.clone());
+        move |file| {
+            let copy = history::list_copies(&paths)
+                .into_iter()
+                .find(|copy| copy.file == Path::new(file.as_str()))
+                .context("This copy no longer exists");
+            match copy.and_then(|copy| history::restore_copy(&paths, &copy)) {
+                Ok(place) => open_like_the_icon(&weak, &place.to_string_lossy()),
+                Err(e) => report(&weak, Err(e)),
+            }
+        }
+    });
+    ui.on_check_place({
+        let (weak, rt) = (ui.as_weak(), rt.clone());
+        move |file| start_check(&weak, &rt, PathBuf::from(file.as_str()))
+    });
+    ui.on_choose_check_file({
+        let (weak, rt) = (ui.as_weak(), rt.clone());
+        move || {
+            let (weak, rt_inner) = (weak.clone(), rt.clone());
+            rt.spawn(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .set_title("Choose a Roblox place")
+                    .add_filter("Roblox Places", &["rbxl", "rbxlx"])
+                    .pick_file()
+                    .await;
+                if let Some(file) = picked {
+                    start_check(&weak, &rt_inner, file.path().to_path_buf());
+                }
+            });
+        }
+    });
+    ui.on_select_change({
+        let weak = ui.as_weak();
+        move |id| {
+            let (Some(w), Ok(change)) = (weak.upgrade(), history::read_change(Path::new(&id)))
+            else {
+                return;
+            };
+            let lines = change.diff().into_iter().take(MAX_DIFF_LINES);
+            w.set_change_diff(model(
+                lines
+                    .map(|line| DiffRow {
+                        kind: line.kind.to_string().into(),
+                        text: line.text.replace('\t', "    ").into(),
+                    })
+                    .collect(),
+            ));
+            w.set_selected_change(id);
+        }
+    });
+    ui.on_undo_change({
+        let (weak, rt, shared) = (ui.as_weak(), rt.clone(), shared.clone());
+        move |id| {
+            let (weak, shared) = (weak.clone(), shared.clone());
+            rt.spawn(async move {
+                let result = undo_change(&shared, Path::new(id.as_str())).await;
+                let paths = shared.paths.clone();
+                update_ui(&weak, move |w| refresh_history(&w, &paths));
+                report(
+                    &weak,
+                    result.map(|path| format!("{path} is back as it was.")),
+                );
+            });
+        }
+    });
+}
+
+fn report(weak: &Weak<AppWindow>, result: Result<String>) {
+    update_ui(weak, move |w| match result {
+        Ok(message) => show_toast(&w, &message, false),
+        Err(e) => show_toast(&w, &format!("{e:#}"), true),
+    });
+}
+
+fn refresh_recent(ui: &AppWindow, paths: &AppPaths) {
+    let items = recent::list(paths);
+    ui.set_recent_items(model(
+        items
+            .iter()
+            .take(5)
+            .map(|item| RecentItem {
+                title: recent::title(item).into(),
+                is_project: Source::parse(item).is_some(),
+                item: item.into(),
+            })
+            .collect(),
+    ));
+}
+
+/// Studio names recovery files of online games after their number.
+fn game_label(game: &str) -> String {
+    if !game.is_empty() && game.chars().all(|c| c.is_ascii_digit()) {
+        format!("Online game {game}")
+    } else {
+        game.to_string()
+    }
+}
+
+fn size_label(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        format!("{} KB", bytes.div_ceil(1024))
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn action_label(action: &str) -> &'static str {
+    match action {
+        "write_script" => "Wrote a script",
+        "patch_script" => "Edited a script",
+        "create_instance" => "Created an object",
+        "delete_instance" => "Deleted an object",
+        "set_properties" => "Changed properties",
+        "clone_instance" => "Copied an object",
+        "move_instance" => "Moved an object",
+        "set_lighting" => "Changed the lighting",
+        "insert_asset" => "Inserted an asset",
+        "run_luau" => "Ran code",
+        "undo" => "Undid a change",
+        "redo" => "Redid a change",
+        _ => "Other change",
+    }
+}
+
+fn change_item(file: &Path, change: &Change) -> ChangeItem {
+    let is_script = change.before.is_some() || change.after.is_some();
+    let lines = if is_script { change.diff() } else { Vec::new() };
+    let count = |kind| lines.iter().filter(|line| line.kind == kind).count() as i32;
+    ChangeItem {
+        id: file.to_string_lossy().as_ref().into(),
+        title: action_label(&change.action).into(),
+        path: change.path.as_str().into(),
+        when: history::format_time(UNIX_EPOCH + Duration::from_millis(change.time_ms)).into(),
+        added: count('+'),
+        removed: count('-'),
+        can_undo: change.can_undo(),
+        undone: change.undone,
+    }
+}
+
+fn refresh_history(ui: &AppWindow, paths: &AppPaths) {
+    ui.set_place_copies(model(
+        history::list_copies(paths)
+            .iter()
+            .map(|copy| CopyItem {
+                game: game_label(&copy.game).into(),
+                details: format!(
+                    "{} · {}",
+                    history::format_time(copy.saved),
+                    size_label(copy.bytes)
+                )
+                .into(),
+                file: copy.file.to_string_lossy().as_ref().into(),
+            })
+            .collect(),
+    ));
+    let changes = history::list_changes(paths);
+    ui.set_ai_changes(model(
+        changes
+            .iter()
+            .take(100)
+            .map(|(file, change)| change_item(file, change))
+            .collect(),
+    ));
+    let selected = ui.get_selected_change();
+    if !ui.get_ai_changes().iter().any(|item| item.id == selected) {
+        ui.set_selected_change("".into());
+    }
+}
+
+fn start_check(weak: &Weak<AppWindow>, rt: &Arc<Runtime>, place: PathBuf) {
+    update_ui(weak, |w| w.set_checking(true));
+    let weak = weak.clone();
+    rt.spawn_blocking(move || {
+        let result = check_file(&place);
+        update_ui(&weak, move |w| {
+            w.set_checking(false);
+            let report = match result {
+                Ok(report) => report,
+                Err(e) => return show_toast(&w, &format!("{e:#}"), true),
+            };
+            let verdict = match report.findings.len() {
+                0 => "No common problems found.".to_string(),
+                1 => "1 thing to look at.".to_string(),
+                n => format!("{n} things to look at."),
+            };
+            w.set_check_summary(
+                format!(
+                    "{verdict} {} parts, {} scripts.",
+                    report.parts, report.scripts
+                )
+                .into(),
+            );
+            w.set_check_findings(model(
+                report
+                    .findings
+                    .iter()
+                    .map(|finding| {
+                        let mut places: Vec<String> = finding
+                            .places
+                            .iter()
+                            .take(MAX_PLACES_SHOWN)
+                            .cloned()
+                            .collect();
+                        if finding.places.len() > MAX_PLACES_SHOWN {
+                            let more = finding.places.len() - MAX_PLACES_SHOWN;
+                            places.push(format!("and {more} more"));
+                        }
+                        FindingItem {
+                            serious: finding.problem.is_serious(),
+                            title: finding.problem.title().into(),
+                            advice: finding.problem.advice().into(),
+                            places: places.join("\n").into(),
+                        }
+                    })
+                    .collect(),
+            ));
+        });
+    });
+}
+
+async fn studio(
+    shared: &SharedGuiState,
+    action: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let answer = shared
+        .bridge
+        .execute_studio_rpc(action.to_string(), params, Duration::from_secs(10))
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    if answer.ok {
+        Ok(answer.data)
+    } else {
+        Err(answer
+            .error
+            .unwrap_or_else(|| "Studio did not answer".to_string()))
+    }
+}
+
+async fn undo_change(shared: &SharedGuiState, file: &Path) -> Result<String> {
+    let change = history::read_change(file)?;
+    let path = serde_json::json!({ "path": change.path });
+    let now = match studio(shared, "read_script", path).await {
+        Ok(script) => script["source"].as_str().map(str::to_string),
+        Err(e) if e.contains("not found") => None,
+        Err(e) => anyhow::bail!(e),
+    };
+    let (action, params) = change.undo_command(now.as_deref())?;
+    studio(shared, action, params)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    history::mark_undone(file)?;
+    Ok(change.path)
+}
+
+async fn edit_scripts(paths: &AppPaths, item: &str) -> Result<()> {
+    let source = Source::parse(item).context("This is not a Rojo project")?;
+    rojo::ensure_installed(&build_http_client()?, paths).await?;
+    editor::open_project(paths, &source)
+}
+
+async fn edit_last_error(shared: &SharedGuiState) -> Result<()> {
+    let error = shared
+        .bridge
+        .recent_studio_logs(500, Some("error"))
+        .pop()
+        .context("Studio reported no errors")?;
+    let source = recent::list(&shared.paths)
+        .iter()
+        .find_map(|item| Source::parse(item))
+        .context("Open a project from GitHub or a folder first")?;
+    rojo::ensure_installed(&build_http_client()?, &shared.paths).await?;
+    editor::open_error(&shared.paths, &source, &error.message)
+}
