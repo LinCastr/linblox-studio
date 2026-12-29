@@ -20,10 +20,12 @@ uninstall_app() {
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/linblox-studio.svg"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/linblox-studio.png"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/mime/packages/linblox-studio.xml"
-  command -v update-desktop-database >/dev/null 2>&1 && \
+  if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications" 2>/dev/null || true
-  command -v update-mime-database >/dev/null 2>&1 && \
+  fi
+  if command -v update-mime-database >/dev/null 2>&1; then
     update-mime-database "${XDG_DATA_HOME:-$HOME/.local/share}/mime" 2>/dev/null || true
+  fi
   ok "Linblox Studio removed. Your projects, Wine prefix, and config in ~/.config/linblox-studio were preserved."
   exit 0
 }
