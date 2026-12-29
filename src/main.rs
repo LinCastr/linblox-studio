@@ -18,6 +18,7 @@ mod paths;
 mod plugin;
 mod prefabs;
 mod rbxlx;
+mod stuck_buttons;
 mod updater;
 mod watcher;
 mod wine;

@@ -2,12 +2,14 @@ use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::config::{AppConfig, Renderer, WineSource};
 use crate::gpu::{detect_gpus, gpu_env_overrides, select_gpu};
 use crate::paths::{create_private, linux_to_wine_path, AppPaths};
+use crate::stuck_buttons;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use tar::Archive;
 use xz2::read::XzDecoder;
 
@@ -348,6 +350,7 @@ pub async fn prepare_prefix(
     on_progress: Option<ProgressCallback>,
 ) -> Result<()> {
     replace_other_wineserver(bins, paths, config)?;
+    release_stuck_buttons(bins, paths, config).await;
     let first_init = !paths.prefix_dir.join("system.reg").exists();
     fs::create_dir_all(&paths.prefix_dir)?;
     fs::create_dir_all(&paths.appdata_dir)?;
@@ -793,24 +796,12 @@ fn replace_other_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfi
         Some(String::from_utf8_lossy(&text).trim().to_string()).filter(|text| !text.is_empty())
     };
     let programs = programs_in_prefix(&paths.prefix_dir);
-    let is_server = |proc: &&PathBuf| {
-        let exe = fs::read_link(proc.join("exe")).unwrap_or_default();
-        exe.file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("wineserver"))
-    };
     // `/proc/<pid>/exe` still runs after an update deleted the file.
-    let running = programs
-        .iter()
-        .find(is_server)
-        .and_then(|proc| version(&proc.join("exe")));
+    let running = wineserver_among(&programs).and_then(|proc| version(&proc.join("exe")));
     let Some(ours) = version(&bins.wineserver) else {
         return Ok(());
     };
-    let studio_open = programs.iter().any(|proc| {
-        let command = fs::read(proc.join("cmdline")).unwrap_or_default();
-        String::from_utf8_lossy(&command).contains("RobloxStudioBeta.exe")
-    });
-    match other_wine(running.as_deref(), &ours, studio_open) {
+    match other_wine(running.as_deref(), &ours, studio_among(&programs)) {
         OtherWine::Nothing => Ok(()),
         OtherWine::Stop => {
             tracing::info!("Stopping {} left running before using {ours}", running.unwrap_or_default());
@@ -819,6 +810,44 @@ fn replace_other_wineserver(bins: &WineBins, paths: &AppPaths, config: &AppConfi
         OtherWine::StudioIsOpen => bail!(
             "Roblox Studio is open with another Wine version. Save your work, close Studio and try again."
         ),
+    }
+}
+
+fn wineserver_among(programs: &[PathBuf]) -> Option<&PathBuf> {
+    programs.iter().find(|proc| {
+        let exe = fs::read_link(proc.join("exe")).unwrap_or_default();
+        exe.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("wineserver"))
+    })
+}
+
+fn studio_among(programs: &[PathBuf]) -> bool {
+    programs.iter().any(|proc| {
+        let command = fs::read(proc.join("cmdline")).unwrap_or_default();
+        String::from_utf8_lossy(&command).contains("RobloxStudioBeta.exe")
+    })
+}
+
+/// Studio still opens if this fails, so a problem here is only logged.
+async fn release_stuck_buttons(bins: &WineBins, paths: &AppPaths, config: &AppConfig) {
+    let programs = programs_in_prefix(&paths.prefix_dir);
+    if !stuck_buttons::may_be_stuck(
+        wineserver_among(&programs).is_some(),
+        studio_among(&programs),
+    ) {
+        return;
+    }
+    let release = async {
+        let program = paths.cache_dir.join("release-mouse-buttons.exe");
+        fs::create_dir_all(&paths.cache_dir)?;
+        fs::write(&program, stuck_buttons::release_program())?;
+        let env = build_wine_env(paths, config);
+        run_wine_tool(&bins.wine, &[&program.to_string_lossy()], &env).await
+    };
+    match tokio::time::timeout(Duration::from_secs(5), release).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::warn!("Mouse buttons may still be held in Wine: {e:#}"),
+        Err(_) => tracing::warn!("Mouse buttons may still be held in Wine: no answer in 5 s"),
     }
 }
 
