@@ -7,6 +7,8 @@ use crate::config::AppConfig;
 use crate::history;
 use crate::paths::{self_executable_path, AppPaths};
 use crate::plugin::install_studio_ai_plugin;
+use crate::project_files::{self, ScriptEdit};
+use crate::rojo;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -28,7 +30,8 @@ const MCP_INSTRUCTIONS: &str = concat!(
     "3. Prefer `patch_script` for small edits to existing scripts; use `write_script` for new scripts or full rewrites. Use `create_instance`, `set_properties`, `clone_instance`, `move_instance`, `set_lighting`, or `run_luau` for 3D/UI scene changes. All mutations record Undo steps (`undo`/`redo`).\n",
     "4. Property value formats: Vector3 = [x,y,z], Color3 = [r,g,b] (0-255 or 0-1), UDim2 = [xScale,xOffset,yScale,yOffset], CFrame = [x,y,z] or [x,y,z,rxDeg,ryDeg,rzDeg], Enum = 'Neon' or 'Enum.Material.Neon'.\n",
     "5. Verify visually and at runtime: use `studio_screenshot` (with optional `camera_position` and `camera_look_at`) to inspect 3D/UI results, and `clear_console_output` -> `playtest_control` (start_play/stop) -> `get_console_output` to catch Luau runtime errors.\n",
-    "6. Use `export_all_scripts` to back up all Studio scripts to Linux disk for git version control."
+    "6. Use `export_all_scripts` to back up all Studio scripts to Linux disk for git version control.\n",
+    "7. When the place is synced from project files (Rojo), `write_script`, `patch_script`, `create_instance` and `delete_instance` also save scripts there: check `project_file` in the answer, and tell the user about any `warning` in it."
 );
 
 #[derive(Debug, Deserialize)]
@@ -346,7 +349,7 @@ async fn call_and_remember(
             Err(e) => known = e.contains("not found"),
         }
     }
-    let answer = call_studio_rpc(ctx, action, params.clone()).await?;
+    let mut answer = call_studio_rpc(ctx, action, params.clone()).await?;
     let mut after = None;
     if let (true, Some(path)) = (
         known && history::leaves_a_script(action, &params),
@@ -360,6 +363,28 @@ async fn call_and_remember(
     let change = history::Change::new(action, &params, &answer, before.as_ref(), after.as_ref());
     if let Err(e) = history::record_change(&ctx.paths, &change) {
         tracing::warn!("Could not record what the AI changed: {e:#}");
+    }
+    if before.is_some() || after.is_some() {
+        let edit = ScriptEdit {
+            path: &change.path,
+            class_name: &change.class_name,
+            before: change.before.as_deref(),
+            after: change.after.as_deref(),
+        };
+        let saved = project_files::mirror(&ctx.paths, edit, |action, params| {
+            call_studio_rpc(ctx, action, params)
+        });
+        if let (Some(saved), Some(answer)) = (saved.await, answer.as_object_mut()) {
+            answer.insert("project_file".into(), saved);
+        }
+    } else if matches!(action, "move_instance" | "clone_instance" | "run_luau")
+        && rojo::serving_project(&ctx.paths).is_some()
+    {
+        if let Some(answer) = answer.as_object_mut() {
+            answer.insert("project_file".into(), json!({
+                "warning": "This place is synced from project files. Script changes made this way stay only in Studio; use write_script or patch_script to save them in the files too.",
+            }));
+        }
     }
     Ok(answer)
 }

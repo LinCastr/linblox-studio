@@ -9,6 +9,7 @@ use crate::check::check_file;
 use crate::history::{self, Change};
 use crate::i18n::{error, mark, t, tf};
 use crate::paths::AppPaths;
+use crate::project_files::{self, ScriptEdit};
 use crate::rojo::{self, Source};
 use crate::{editor, recent};
 use anyhow::{Context, Result};
@@ -320,6 +321,16 @@ async fn undo_change(shared: &SharedGuiState, file: &Path) -> Result<String> {
         .await
         .map_err(anyhow::Error::msg)?;
     history::mark_undone(file)?;
+    let edit = ScriptEdit {
+        path: &change.path,
+        class_name: &change.class_name,
+        before: change.after.as_deref(),
+        after: change.before.as_deref(),
+    };
+    project_files::mirror(&shared.paths, edit, |action, params| {
+        studio(shared, action, params)
+    })
+    .await;
     Ok(change.path)
 }
 

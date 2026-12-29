@@ -2,7 +2,7 @@
 
 use crate::paths::AppPaths;
 use crate::rojo::{self, Source};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,19 +88,7 @@ pub fn open_project(paths: &AppPaths, source: &Source) -> Result<()> {
 /// Opens the file and line that a Studio error like `ServerScriptService.Main:12: ...` talks about.
 pub fn open_error(paths: &AppPaths, source: &Source, message: &str) -> Result<()> {
     let project = source.project_file(paths)?;
-    let output = Command::new(rojo::program(paths))
-        .arg("sourcemap")
-        .arg(&project)
-        .stdin(Stdio::null())
-        .output()
-        .context("Could not run Rojo")?;
-    if !output.status.success() {
-        bail!(
-            "Rojo could not read this project: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    let sourcemap: Value = serde_json::from_slice(&output.stdout)?;
+    let sourcemap = rojo::sourcemap(paths, &project)?;
     let (script, line) = find_script(&sourcemap, message)
         .context("This error does not come from a script of this project")?;
     let folder = project.parent().unwrap_or(&project);
@@ -119,7 +107,8 @@ fn find_script(sourcemap: &Value, message: &str) -> Option<(String, u32)> {
             } else {
                 format!("{parent}.{name}")
             };
-            if let (Some(line), Some(file)) = (line_after(message, &path), script_file(child)) {
+            if let (Some(line), Some(file)) = (line_after(message, &path), rojo::script_file(child))
+            {
                 if best.as_ref().is_none_or(|(len, ..)| path.len() > *len) {
                     *best = Some((path.len(), file, line));
                 }
@@ -139,15 +128,6 @@ fn line_after(message: &str, path: &str) -> Option<u32> {
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         starts_here.then(|| digits.parse().ok()).flatten()
     })
-}
-
-fn script_file(node: &Value) -> Option<String> {
-    node["filePaths"]
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .find(|file| file.ends_with(".luau") || file.ends_with(".lua"))
-        .map(str::to_string)
 }
 
 #[cfg(test)]

@@ -111,14 +111,10 @@ pub async fn resolve_wine_bins(
             Ok((WineBins::from_root(&root)?, None))
         }
         WineSource::Kombucha => {
-            let current_link = paths.runners_dir.join("kombucha-current");
-            if current_link.join("bin/wine").exists() {
-                let tag = fs::read_link(&current_link)
-                    .ok()
-                    .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()));
-                return Ok((WineBins::from_root(&current_link)?, tag));
+            let current = paths.runners_dir.join(CURRENT_WINE);
+            if current.join("bin/wine").exists() {
+                return Ok((WineBins::from_root(&current)?, linked_name(&current)));
             }
-
             if let Some(cb) = &on_progress {
                 cb(ProgressEvent {
                     stage: "Fetching Patched Wine".into(),
@@ -126,68 +122,227 @@ pub async fn resolve_wine_bins(
                     fraction: 0.75,
                 });
             }
-
-            let rel: GithubRelease = match client
-                .get("https://api.github.com/repos/vinegarhq/kombucha/releases/latest")
-                .header("User-Agent", "linblox-studio/0.3")
-                .send()
-                .await
-            {
-                Ok(resp) => match resp.error_for_status() {
-                    Ok(ok_resp) => ok_resp.json().await?,
-                    Err(e) => {
-                        tracing::warn!(
-                            "Kombucha release fetch failed ({e}); falling back to system Wine"
-                        );
-                        return Ok((WineBins::from_system()?, None));
-                    }
-                },
+            let release = match latest_kombucha(client).await {
+                Ok(release) => release,
                 Err(e) => {
-                    tracing::warn!("Offline or GitHub unreachable for Kombucha ({e}); falling back to system Wine");
+                    tracing::warn!("Could not get Kombucha ({e:#}); falling back to system Wine");
                     return Ok((WineBins::from_system()?, None));
                 }
             };
-
-            let asset = rel
-                .assets
-                .iter()
-                .find(|a| a.name.ends_with(".tar.xz"))
-                .context("No .tar.xz asset found in Kombucha release")?;
-
-            let archive_path = paths.cache_dir.join(&asset.name);
-            if !archive_path.exists() {
-                if let Some(cb) = &on_progress {
-                    cb(ProgressEvent {
-                        stage: "Downloading Patched Wine".into(),
-                        detail: tf("Downloading {}...", &[&asset.name]),
-                        fraction: 0.80,
-                    });
-                }
-                let url = &asset.browser_download_url;
-                download_verified(client, url, asset.digest.as_deref(), &archive_path).await?;
-            }
-
-            let dest_dir = paths.runners_dir.join(format!("kombucha-{}", rel.tag_name));
-            if !dest_dir.join("bin/wine").exists() {
-                if let Some(cb) = &on_progress {
-                    cb(ProgressEvent {
-                        stage: "Extracting Patched Wine".into(),
-                        detail: tf("Unpacking Kombucha {}...", &[&rel.tag_name]),
-                        fraction: 0.86,
-                    });
-                }
-                let archive_clone = archive_path.clone();
-                let dest_clone = dest_dir.clone();
-                tokio::task::spawn_blocking(move || extract_tar_xz(&archive_clone, &dest_clone))
-                    .await??;
-            }
-
-            let _ = fs::remove_file(&current_link);
-            std::os::unix::fs::symlink(&dest_dir, &current_link)?;
-
-            Ok((WineBins::from_root(&current_link)?, Some(rel.tag_name)))
+            let dir = install_kombucha(client, paths, &release, on_progress).await?;
+            point_link(&current, &dir)?;
+            Ok((WineBins::from_root(&current)?, linked_name(&current)))
         }
     }
+}
+
+const CURRENT_WINE: &str = "kombucha-current";
+const PREVIOUS_WINE: &str = "kombucha-previous";
+
+fn linked_name(link: &Path) -> Option<String> {
+    let target = fs::read_link(link).ok()?;
+    target
+        .join("bin/wine")
+        .exists()
+        .then(|| {
+            target
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .flatten()
+}
+
+fn point_link(link: &Path, target: &Path) -> Result<()> {
+    // Renaming replaces the old link at once, so there is always a Wine to open Studio with.
+    let part = link.with_extension("part");
+    let _ = fs::remove_file(&part);
+    std::os::unix::fs::symlink(target, &part)?;
+    fs::rename(&part, link)?;
+    Ok(())
+}
+
+/// Release tags of the patched Wine in use and of the one kept to go back to.
+pub fn kombucha_tags(paths: &AppPaths) -> (Option<String>, Option<String>) {
+    let tag = |link| {
+        let name = linked_name(&paths.runners_dir.join(link))?;
+        Some(name.trim_start_matches("kombucha-").to_string())
+    };
+    (tag(CURRENT_WINE), tag(PREVIOUS_WINE))
+}
+
+async fn latest_kombucha(client: &reqwest::Client) -> Result<GithubRelease> {
+    let answer = client
+        .get("https://api.github.com/repos/vinegarhq/kombucha/releases/latest")
+        .header("User-Agent", "linblox-studio/0.3")
+        .send()
+        .await?;
+    Ok(answer.error_for_status()?.json().await?)
+}
+
+/// Downloads and unpacks a release next to the others, without using it yet.
+async fn install_kombucha(
+    client: &reqwest::Client,
+    paths: &AppPaths,
+    release: &GithubRelease,
+    on_progress: Option<ProgressCallback>,
+) -> Result<PathBuf> {
+    let report = |stage: &str, detail: String, fraction: f64| {
+        if let Some(cb) = &on_progress {
+            cb(ProgressEvent {
+                stage: stage.into(),
+                detail,
+                fraction,
+            });
+        }
+    };
+    let dest = paths
+        .runners_dir
+        .join(format!("kombucha-{}", release.tag_name));
+    if dest.join("bin/wine").exists() {
+        return Ok(dest);
+    }
+    let asset = release
+        .assets
+        .iter()
+        .find(|a| a.name.ends_with(".tar.xz"))
+        .context("No .tar.xz asset found in Kombucha release")?;
+    let archive = paths.cache_dir.join(&asset.name);
+    if !archive.exists() {
+        report(
+            "Downloading Patched Wine",
+            tf("Downloading {}...", &[&asset.name]),
+            0.80,
+        );
+        let url = &asset.browser_download_url;
+        download_verified(client, url, asset.digest.as_deref(), &archive).await?;
+    }
+    report(
+        "Extracting Patched Wine",
+        tf("Unpacking Kombucha {}...", &[&release.tag_name]),
+        0.86,
+    );
+    // An interrupted extraction must never look like a working Wine.
+    let part = dest.with_extension("part");
+    let _ = fs::remove_dir_all(&part);
+    let (from, to) = (archive.clone(), part.clone());
+    tokio::task::spawn_blocking(move || extract_tar_xz(&from, &to)).await??;
+    if !part.join("bin/wine").exists() {
+        bail!("The downloaded Wine is incomplete. Try again");
+    }
+    let _ = fs::remove_dir_all(&dest);
+    fs::rename(&part, &dest)?;
+    let _ = fs::remove_file(&archive);
+    Ok(dest)
+}
+
+fn refuse_while_studio_is_open(paths: &AppPaths) -> Result<()> {
+    if studio_among(&programs_in_prefix(&paths.prefix_dir)) {
+        bail!("Roblox Studio is open. Save your work, close Studio and try again");
+    }
+    Ok(())
+}
+
+/// Moves to the newest patched Wine, keeping the current one. Returns its tag, or nothing if there is
+/// no newer one.
+pub async fn update_kombucha(
+    client: &reqwest::Client,
+    paths: &AppPaths,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Option<String>> {
+    refuse_while_studio_is_open(paths)?;
+    let release = latest_kombucha(client)
+        .await
+        .context("Could not check for a new Wine. Check your internet connection")?;
+    if kombucha_tags(paths).0.as_deref() == Some(release.tag_name.as_str()) {
+        return Ok(None);
+    }
+    let dir = install_kombucha(client, paths, &release, on_progress).await?;
+    refuse_while_studio_is_open(paths)?;
+    use_wine(&paths.runners_dir, &dir)?;
+    Ok(Some(release.tag_name))
+}
+
+/// Changes places between the current patched Wine and the previous one. Returns the one now in use.
+pub fn previous_kombucha(paths: &AppPaths) -> Result<String> {
+    refuse_while_studio_is_open(paths)?;
+    let previous = fs::read_link(paths.runners_dir.join(PREVIOUS_WINE))
+        .ok()
+        .filter(|dir| dir.join("bin/wine").exists())
+        .context("There is no previous Wine on this computer yet")?;
+    use_wine(&paths.runners_dir, &previous)?;
+    kombucha_tags(paths).0.context("The previous Wine is gone")
+}
+
+/// Only these two are kept: each one takes about 140 MB.
+fn use_wine(runners_dir: &Path, dir: &Path) -> Result<()> {
+    let (current, previous) = (
+        runners_dir.join(CURRENT_WINE),
+        runners_dir.join(PREVIOUS_WINE),
+    );
+    let old = fs::read_link(&current)
+        .ok()
+        .filter(|old| old.file_name() != dir.file_name());
+    point_link(&current, dir)?;
+    if let Some(old) = &old {
+        point_link(&previous, old)?;
+    }
+    for entry in fs::read_dir(runners_dir)?.flatten() {
+        // Compared by name: the same folder has two paths when the data folder is behind a link.
+        let name = entry.file_name();
+        let ours = name.to_string_lossy().starts_with("kombucha-2");
+        let in_use = [Some(dir), old.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|kept| kept.file_name() == Some(name.as_os_str()));
+        if ours && !in_use {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// Brings the prefix to the Wine version now in use, which Wine would otherwise do with its own
+/// window in front of Studio.
+pub async fn refresh_prefix(
+    bins: &WineBins,
+    paths: &AppPaths,
+    config: &AppConfig,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    if !paths.prefix_dir.join("system.reg").exists() {
+        return Ok(());
+    }
+    if let Some(cb) = &on_progress {
+        cb(ProgressEvent {
+            stage: "Preparing Wine".into(),
+            detail: t("Getting ready to use another Wine version..."),
+            fraction: 0.9,
+        });
+    }
+    replace_other_wineserver(bins, paths, config)?;
+    let env = build_wine_env(paths, config);
+    run_wine_tool(&bins.wineboot, &["-u"], &env)
+        .await
+        .context("Wine could not update its files")?;
+    remove_menu_builder_service(bins, &env).await;
+    Ok(())
+}
+
+/// Without this, every start of Wine logs error 126.
+async fn remove_menu_builder_service(bins: &WineBins, env: &BTreeMap<String, String>) {
+    let _ = run_wine_tool(
+        &bins.wine,
+        &[
+            "reg",
+            "delete",
+            r"HKLM\Software\Microsoft\Windows\CurrentVersion\RunServices",
+            "/v",
+            "winemenubuilder",
+            "/f",
+        ],
+        env,
+    )
+    .await;
 }
 
 fn extract_tar_xz(archive_path: &Path, dest_dir: &Path) -> Result<()> {
@@ -375,20 +530,7 @@ pub async fn prepare_prefix(
             .await
             .context("Failed to initialize Wine prefix via wineboot")?;
 
-        // Remove winemenubuilder RunServices entry cleanly so wineboot does not log error 126.
-        let _ = run_wine_tool(
-            &bins.wine,
-            &[
-                "reg",
-                "delete",
-                r"HKLM\Software\Microsoft\Windows\CurrentVersion\RunServices",
-                "/v",
-                "winemenubuilder",
-                "/f",
-            ],
-            &env,
-        )
-        .await;
+        remove_menu_builder_service(bins, &env).await;
 
         // Map Local AppData, Documents, and Pictures to persistent host XDG folders.
         let appdata_win = linux_to_wine_path(&paths.appdata_dir);
@@ -940,6 +1082,45 @@ pub fn reset_studio_auth_cache(paths: &AppPaths) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_wine_keeps_only_the_way_back() {
+        let dir = std::env::temp_dir().join(format!("linblox_runners_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut paths = AppPaths::resolve().unwrap();
+        paths.runners_dir = dir.clone();
+        paths.prefix_dir = dir.join("no-prefix");
+        let wine = |tag: &str| {
+            let root = dir.join(format!("kombucha-{tag}"));
+            fs::create_dir_all(root.join("bin")).unwrap();
+            fs::write(root.join("bin/wine"), "").unwrap();
+            root
+        };
+        let tags = || {
+            let (current, previous) = kombucha_tags(&paths);
+            (current.unwrap_or_default(), previous.unwrap_or_default())
+        };
+        for tag in ["20261", "20262", "20263"] {
+            use_wine(&dir, &wine(tag)).unwrap();
+        }
+        assert_eq!(tags(), ("20263".into(), "20262".into()));
+        assert!(!dir.join("kombucha-20261").exists());
+
+        // The same folder, reached through a link.
+        let link = dir.with_extension("link");
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        wine("20264");
+        use_wine(&link, &link.join("kombucha-20264")).unwrap();
+        assert_eq!(tags(), ("20264".into(), "20263".into()));
+        fs::remove_file(link).unwrap();
+        use_wine(&dir, &wine("20262")).unwrap();
+        use_wine(&dir, &wine("20263")).unwrap();
+
+        assert_eq!(previous_kombucha(&paths).unwrap(), "20262");
+        assert_eq!(tags(), ("20262".into(), "20263".into()));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_server_of_another_wine_is_stopped_only_when_studio_is_closed() {

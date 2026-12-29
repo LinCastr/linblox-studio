@@ -22,6 +22,7 @@ mod notify;
 mod paths;
 mod plugin;
 mod prefabs;
+mod project_files;
 mod rbxlx;
 mod recent;
 mod rojo;
@@ -125,6 +126,12 @@ enum Commands {
     Regedit,
     /// Terminate any running Roblox Studio / `wineserver` processes in the Studio prefix
     Kill,
+    /// Move to the newest patched Wine
+    WineUpdate {
+        /// Change places with the Wine version used before
+        #[arg(long)]
+        previous: bool,
+    },
     /// Clear stale Roblox auth cookies & Temp upload cache to resolve 'Could not publish' errors
     FixAuth,
     /// Clean cached downloads (and optionally remove installed versions with `--all`)
@@ -403,6 +410,19 @@ fn main() -> Result<()> {
             let bins = resolve_local_wine_bins(&paths, &config)?;
             kill_wineserver(&bins, &paths, &config)?;
             println!("✓ Terminated Studio Wine prefix processes.");
+            Ok(())
+        }
+        Commands::WineUpdate { previous } => {
+            let tag = if previous {
+                Some(wine::previous_kombucha(&paths)?)
+            } else {
+                let client = bootstrap::build_http_client()?;
+                rt.block_on(wine::update_kombucha(&client, &paths, None))?
+            };
+            match tag {
+                Some(tag) => println!("✓ Wine {tag} will be used from now on."),
+                None => println!("You already have the newest Wine."),
+            }
             Ok(())
         }
         Commands::FixAuth => {

@@ -1126,6 +1126,20 @@ local function handleRpcCommand(cmd)
 		if not okR then return false, nil, "Redo failed: " .. tostring(errR) end
 		return true, {{ redone = true }}, nil
 
+	elseif action == "drop_duplicate_script" then
+		-- Rojo adds its own copy of a script that was just saved to a file; keep only that one.
+		local newest = resolveInstance(p.path)
+		if not newest or not newest.Parent then return false, nil, "Instance not found" end
+		local twins = {{}}
+		for _, ch in ipairs(newest.Parent:GetChildren()) do
+			if ch.Name == newest.Name and ch.ClassName == newest.ClassName and ch:IsA("LuaSourceContainer") then
+				table.insert(twins, ch)
+			end
+		end
+		local removed = #twins == 2 and twins[1].Source == twins[2].Source and #twins[1]:GetChildren() == 0
+		if removed then twins[1]:Destroy() end
+		return true, {{ removed = removed }}, nil
+
 	elseif action == "playtest_status" then
 		local RunService = game:GetService("RunService")
 		return true, {{

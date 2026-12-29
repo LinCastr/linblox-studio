@@ -33,6 +33,7 @@ use tokio::runtime::Runtime;
 
 mod history;
 pub mod launch;
+mod wine_version;
 
 slint::include_modules!();
 
@@ -104,6 +105,7 @@ pub fn run_gui(rt: Arc<Runtime>, paths: AppPaths) -> Result<()> {
     wire_updater_callbacks(&ui, &rt, &shared);
     wire_fflags_and_log_callbacks(&ui, &shared);
     history::wire(&ui, &rt, &shared);
+    wine_version::wire(&ui, &rt, &shared);
 
     // Lightweight heartbeat observer to keep Studio Live badge up to date
     {

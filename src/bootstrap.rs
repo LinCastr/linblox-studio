@@ -8,7 +8,9 @@ use crate::paths::AppPaths;
 use crate::plugin::install_studio_ai_plugin;
 use crate::recent;
 use crate::rojo::{self, Source};
-use crate::wine::{prepare_prefix, resolve_wine_bins, spawn_studio_process, WineBins};
+use crate::wine::{
+    prepare_prefix, refresh_prefix, resolve_wine_bins, spawn_studio_process, WineBins,
+};
 use anyhow::Result;
 use std::path::Path;
 use std::time::Duration;
@@ -47,6 +49,10 @@ pub async fn bootstrap_studio(
     let (wine_bins, kombucha_tag) =
         resolve_wine_bins(&client, paths, config, on_progress.clone()).await?;
 
+    if state.kombucha_tag.is_some() && kombucha_tag.is_some() && state.kombucha_tag != kombucha_tag
+    {
+        refresh_prefix(&wine_bins, paths, config, on_progress.clone()).await?;
+    }
     prepare_prefix(&wine_bins, paths, config, on_progress.clone()).await?;
 
     if config.ai.auto_install_plugin {

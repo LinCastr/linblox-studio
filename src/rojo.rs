@@ -4,6 +4,7 @@ use crate::cdn::{download_verified, ProgressCallback, ProgressEvent};
 use crate::i18n::{t, tf};
 use crate::paths::AppPaths;
 use anyhow::{bail, Context, Result};
+use serde_json::Value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -361,14 +362,59 @@ fn has_own_plugin(appdata_dir: &Path, plugin_dirs: &[PathBuf]) -> bool {
     from_file || from_store
 }
 
+/// Every script of the project with the files it comes from, relative to the project's folder.
+pub fn sourcemap(paths: &AppPaths, project: &Path) -> Result<Value> {
+    let output = Command::new(program(paths))
+        .arg("sourcemap")
+        .arg(project)
+        .stdin(Stdio::null())
+        .output()
+        .context("Could not run Rojo")?;
+    if !output.status.success() {
+        bail!(
+            "Rojo could not read this project: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// The script file behind a node of the source map.
+pub fn script_file(node: &Value) -> Option<String> {
+    node["filePaths"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|file| file.ends_with(".luau") || file.ends_with(".lua"))
+        .map(str::to_string)
+}
+
 /// Sends changes in the project's files to Studio. Stops when dropped.
-pub struct Server(Child);
+pub struct Server {
+    process: Child,
+    note: PathBuf,
+}
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = fs::remove_file(&self.note);
+        let _ = self.process.kill();
+        let _ = self.process.wait();
     }
+}
+
+/// Assistants run in a process of their own, and learn from this file which project is open.
+fn serving_note(paths: &AppPaths) -> PathBuf {
+    paths.cache_dir.join("rojo-serving.json")
+}
+
+/// The project file being synced right now, by any Linblox process.
+pub fn serving_project(paths: &AppPaths) -> Option<PathBuf> {
+    let note = fs::read_to_string(serving_note(paths)).ok()?;
+    let (pid, project): (u32, PathBuf) = serde_json::from_str(&note).ok()?;
+    // The note outlives a crash, and the number may belong to another program by then.
+    let running = fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    (running == program(paths).canonicalize().ok()?).then_some(project)
 }
 
 /// Starts syncing. Call it from the main thread: the server ends with the thread that started it.
@@ -383,7 +429,7 @@ pub fn serve(paths: &AppPaths, source: &Source) -> Result<Server> {
     let log = fs::File::create(paths.logs_dir.join("rojo-latest.log"))?;
     let mut cmd = Command::new(program(paths));
     cmd.arg("serve")
-        .arg(project)
+        .arg(&project)
         .args(["--address", "127.0.0.1", "--port", &PORT.to_string()])
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
@@ -394,7 +440,12 @@ pub fn serve(paths: &AppPaths, source: &Source) -> Result<Server> {
             Ok(())
         });
     }
-    Ok(Server(cmd.spawn().context("Could not start Rojo")?))
+    let process = cmd.spawn().context("Could not start Rojo")?;
+    let note = serving_note(paths);
+    if let Err(e) = fs::write(&note, serde_json::to_string(&(process.id(), &project))?) {
+        tracing::warn!("Assistants won't save scripts in this project's files: {e}");
+    }
+    Ok(Server { process, note })
 }
 
 #[cfg(test)]

@@ -188,6 +188,10 @@ export component AppWindow inherits Window {
     callback open-data-folder();
     callback reset-auth-cache();
     callback kill-wineserver();
+    in-out property <string> wine-tag;
+    in-out property <string> previous-wine-tag;
+    callback update-wine();
+    callback previous-wine();
 
     // Callbacks — Updates
     callback check-updates();
@@ -900,6 +904,29 @@ export component AppWindow inherits Window {
 
                     SectionCard {
                         title: @tr("Wine Runtime");
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text { text: root.wine-tag == "" ? @tr("Patched Wine") : @tr("Patched Wine {}", root.wine-tag); font-size: 13px; font-weight: 500; color: Theme.text-primary; overflow: elide; }
+                                Text {
+                                    text: root.previous-wine-tag == "" ? @tr("Updating keeps the one in use now, so you can go back if something breaks") : @tr("Also on this computer: {}", root.previous-wine-tag);
+                                    font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap;
+                                }
+                            }
+                            if root.previous-wine-tag != "" : SecondaryButton {
+                                label: @tr("Use the Other Version");
+                                enabled: !root.busy;
+                                clicked => { root.previous-wine(); }
+                            }
+                            SecondaryButton {
+                                label: @tr("Update Wine");
+                                enabled: !root.busy && root.wine-source-index == 1;
+                                clicked => { root.update-wine(); }
+                            }
+                        }
 
                         HorizontalLayout {
                             spacing: 12px;
