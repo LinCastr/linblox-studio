@@ -205,30 +205,32 @@ fn change_item(file: &Path, change: &Change) -> ChangeItem {
     }
 }
 
+/// Lists are replaced only when they change, so a refresh never moves what the user is reading.
 fn refresh_history(ui: &AppWindow, paths: &AppPaths) {
-    ui.set_place_copies(model(
-        history::list_copies(paths)
-            .iter()
-            .map(|copy| CopyItem {
-                game: game_label(&copy.game).into(),
-                details: format!(
-                    "{} · {}",
-                    history::format_time(copy.saved),
-                    size_label(copy.bytes)
-                )
-                .into(),
-                file: copy.file.to_string_lossy().as_ref().into(),
-            })
-            .collect(),
-    ));
-    let changes = history::list_changes(paths);
-    ui.set_ai_changes(model(
-        changes
-            .iter()
-            .take(100)
-            .map(|(file, change)| change_item(file, change))
-            .collect(),
-    ));
+    let copies: Vec<_> = history::list_copies(paths)
+        .iter()
+        .map(|copy| CopyItem {
+            game: game_label(&copy.game).into(),
+            details: format!(
+                "{} · {}",
+                history::format_time(copy.saved),
+                size_label(copy.bytes)
+            )
+            .into(),
+            file: copy.file.to_string_lossy().as_ref().into(),
+        })
+        .collect();
+    if !ui.get_place_copies().iter().eq(copies.iter().cloned()) {
+        ui.set_place_copies(model(copies));
+    }
+    let changes: Vec<_> = history::list_changes(paths)
+        .iter()
+        .take(100)
+        .map(|(file, change)| change_item(file, change))
+        .collect();
+    if !ui.get_ai_changes().iter().eq(changes.iter().cloned()) {
+        ui.set_ai_changes(model(changes));
+    }
     let selected = ui.get_selected_change();
     if !ui.get_ai_changes().iter().any(|item| item.id == selected) {
         ui.set_selected_change("".into());

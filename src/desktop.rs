@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn icon_launches_studio_and_action_opens_launcher() {
-        let entry = desktop_entry_contents(Path::new("/opt/My Apps/linblox-studio"));
+        let entry = desktop_entry_with(Path::new("/opt/My Apps/linblox-studio"), &[]);
         let (main, action) = entry
             .split_once("[Desktop Action Manager]")
             .unwrap_or((&entry, ""));

@@ -1487,6 +1487,13 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Copies and AI changes appear while the page is open
+    Timer {
+        interval: 5s;
+        running: root.active-tab == 5;
+        triggered => { root.refresh-history(); }
+    }
+
     // Success messages leave on their own; errors stay until dismissed
     Timer {
         interval: 5s;
