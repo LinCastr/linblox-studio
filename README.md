@@ -47,7 +47,7 @@ Linblox Studio speaks English and Brazilian Portuguese. It follows your system, 
 
 If your game's code is in a repository that uses [Rojo](https://rojo.space), open the settings, paste the link in **Open a Project from GitHub** and press **Open Project**. You can also run `linblox-studio launch https://github.com/user/game`, or use a folder instead of a link.
 
-Linblox Studio downloads the project to `LinbloxProjects` in your documents folder, builds the place, installs Rojo and its plugin, and opens Studio. Press **Connect** in the Rojo message inside Studio, and every script you save on your computer goes to the game. For private repositories, sign in once with GitHub's own tool: `gh auth login`.
+Linblox Studio downloads the project to `LinbloxProjects` in your documents folder, builds the place, installs Rojo and its plugin, and opens Studio. Press **Connect** in the Rojo message inside Studio (and **Accept**, if it shows a list of changes), and every script you save on your computer goes to the game. For private repositories, sign in once with GitHub's own tool: `gh auth login`.
 
 The place is built only the first time. After that the file is yours, so what you build in Studio and save stays there.
 
@@ -57,7 +57,7 @@ To write code outside Studio, press **Edit Scripts** next to the project. VS Cod
 
 In **Projects**, in the settings:
 
-- **New Project** creates an empty game, a coin collecting game or an obby, with its scripts in files, and opens it in Studio.
+- **New Project** creates an empty game, a coin collecting game or an obby, with its scripts in files, and opens it in Studio. Only the scripts are synced, so the map is yours to change in Studio.
 - **Send to GitHub** shows which files changed and sends them with a short message. Changes your friends sent are joined with yours. If two people changed the same lines, nothing is sent or lost, and you see which files they are. A project that is only on your computer can get a private repository, which needs GitHub's tool `gh`.
 - **Update Notes** writes a draft from what you sent since the last tag, or in the last week.
 
@@ -65,7 +65,7 @@ In **Projects**, in the settings:
 
 **History & Checks**, in the settings, has these tools:
 
-- **Test the Game:** plays the game open in Studio for 15 seconds, stops it and lists the errors, with the file and line for synced projects.
+- **Test the Game:** plays the game open in Studio for 15 seconds, stops it and lists the errors of the server and the player, with the file and line for synced projects.
 
 - **Copies of Your Games:** a copy each time Studio saves a file or its own recovery file, every few minutes while you edit. **Open Copy** creates a new file, so your current game stays as it is. **Compare** shows the scripts, objects and properties that changed between two copies, and can bring back an old script. The newest 30 copies of each game are kept, up to 1 GB.
 - **What the AI Changed:** before and after of every script an assistant edited, with **Undo**.

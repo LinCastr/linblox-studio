@@ -124,10 +124,13 @@ pub fn is_safe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// Projects made by the AI creator have their own format, which Rojo can't read.
+const FIRST_BUILD_FILE: &str = "linblox-start.project.json";
+
+/// Projects made by the AI creator have their own format, which Rojo can't read, and the starting
+/// map of a new project is not meant to be synced.
 fn is_own_project(path: &Path) -> bool {
     path.file_name()
-        .is_some_and(|name| name == "linblox.project.json")
+        .is_some_and(|name| name == "linblox.project.json" || name == FIRST_BUILD_FILE)
 }
 
 fn find_project_file(dir: &Path) -> Option<PathBuf> {
@@ -189,7 +192,12 @@ pub async fn prepare(
     if !place.exists() {
         report(t("Building the place..."));
         let out = place.clone();
-        tokio::task::spawn_blocking(move || build_place(&rojo, &project, &out)).await??;
+        tokio::task::spawn_blocking(move || {
+            let start = first_build_file(&project);
+            let project = if start.is_file() { start } else { project };
+            build_place(&rojo, &project, &out)
+        })
+        .await??;
     }
     Ok(place)
 }
@@ -251,6 +259,12 @@ fn download_or_update(url: &str, branch: Option<&str>, folder: &Path) -> Result<
         ));
     }
     Ok(())
+}
+
+/// The project that builds the place the first time. New projects keep their starting map there,
+/// because Rojo would undo changes made in Studio to anything in the synced project.
+pub fn first_build_file(project: &Path) -> PathBuf {
+    project.with_file_name(FIRST_BUILD_FILE)
 }
 
 fn build_place(rojo: &Path, project: &Path, place: &Path) -> Result<()> {

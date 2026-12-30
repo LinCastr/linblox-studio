@@ -97,8 +97,7 @@ fn compare_children(
         let key = (inst.name.as_str(), inst.class.as_str());
         let Some(now) = unpaired.get_mut(&key).and_then(Vec::pop) else {
             list_scripts(old, inst, &path, twin, true, result);
-            let inside = old.descendants_of(inst.referent()).count() - 1;
-            result.removed.push((path, inside));
+            list_objects(old, inst, path, parent_path.is_empty(), &mut result.removed);
             continue;
         };
         if let (Some(before), Some(after)) = (source_of(inst), source_of(now)) {
@@ -134,10 +133,28 @@ fn compare_children(
         if is_new {
             let path = path_of(inst);
             list_scripts(new, inst, &path, has_twin(inst), false, result);
-            let inside = new.descendants_of(inst.referent()).count() - 1;
-            result.added.push((path, inside));
+            list_objects(new, inst, path, parent_path.is_empty(), &mut result.added);
         }
     }
+}
+
+/// Studio creates services by itself, so only what is inside them says something about the game.
+fn list_objects(
+    dom: &WeakDom,
+    inst: &Instance,
+    path: String,
+    is_service: bool,
+    list: &mut Vec<(String, usize)>,
+) {
+    if is_service {
+        for child in children(dom, inst.referent()) {
+            let path = format!("{path}/{}", child.name);
+            list_objects(dom, child, path, false, list);
+        }
+        return;
+    }
+    let inside = dom.descendants_of(inst.referent()).count() - 1;
+    list.push((path, inside));
 }
 
 /// Scripts inside an object that exists in only one of the copies.
@@ -218,6 +235,24 @@ mod tests {
         InstanceBuilder::new("Part")
             .with_name(name)
             .with_property("Transparency", transparency)
+    }
+
+    #[test]
+    fn services_that_studio_adds_by_itself_are_not_listed() {
+        let old = game(vec![]);
+        let mut new = game(vec![]);
+        let root = new.root_ref();
+        new.insert(
+            root,
+            InstanceBuilder::new("TimerService").with_name("TimerService"),
+        );
+        let gui = InstanceBuilder::new("StarterGui")
+            .with_name("StarterGui")
+            .with_child(InstanceBuilder::new("ScreenGui").with_name("Shop"));
+        new.insert(root, gui);
+        let shop = vec![("StarterGui/Shop".to_string(), 0)];
+        assert_eq!(compare(&old, &new).added, shop);
+        assert_eq!(compare(&new, &old).removed, shop);
     }
 
     #[test]

@@ -102,21 +102,18 @@ fn folder() -> Map<String, Value> {
     Map::from_iter([("$className".to_string(), json!("Folder"))])
 }
 
-fn part(position: [f64; 3], size: [f64; 3], color: [f64; 3]) -> Value {
+fn part([x, y, z]: [f64; 3], size: [f64; 3], color: [f64; 3]) -> Value {
+    // Place files store no Position: with one, every part would be at the center of the map.
+    let cframe = [x, y, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     json!({
         "$className": "Part",
-        "$properties": { "Anchored": true, "Position": position, "Size": size, "Color": color },
+        "$properties": { "Anchored": true, "CFrame": cframe, "Size": size, "Color": color },
     })
 }
 
-fn project_file(name: &str, template: Template) -> Value {
-    let mut workspace = Map::new();
-    let mut spawn = part([0.0, 0.5, 0.0], [12.0, 1.0, 12.0], [0.8, 0.8, 0.85]);
-    spawn["$className"] = json!("SpawnLocation");
-    workspace.insert("SpawnLocation".into(), spawn);
-    for (name, object) in template.map() {
-        workspace.insert(name.into(), object);
-    }
+/// The project that stays in sync. It has only scripts, because Rojo would undo what is changed in
+/// Studio to anything else listed here.
+fn project_file(name: &str) -> Value {
     json!({
         "name": name,
         "tree": {
@@ -124,9 +121,22 @@ fn project_file(name: &str, template: Template) -> Value {
             "ServerScriptService": { "Server": { "$path": "src/server" } },
             "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
             "StarterPlayer": { "StarterPlayerScripts": { "Client": { "$path": "src/client" } } },
-            "Workspace": workspace,
         },
     })
+}
+
+/// The same project with the starting map, used only to build the place the first time.
+fn first_build(name: &str, template: Template) -> Value {
+    let mut workspace = Map::new();
+    let mut spawn = part([0.0, 0.5, 0.0], [12.0, 1.0, 12.0], [0.8, 0.8, 0.85]);
+    spawn["$className"] = json!("SpawnLocation");
+    workspace.insert("SpawnLocation".into(), spawn);
+    for (name, object) in template.map() {
+        workspace.insert(name.into(), object);
+    }
+    let mut project = project_file(name);
+    project["tree"]["Workspace"] = Value::Object(workspace);
+    project
 }
 
 /// Creates the project and returns its folder.
@@ -153,8 +163,16 @@ pub fn create(paths: &AppPaths, name: &str, template: Template) -> Result<PathBu
     for (file, source) in template.scripts() {
         fs::write(folder.join("src/server").join(file), source)?;
     }
-    let project = serde_json::to_string_pretty(&project_file(name, template))?;
-    fs::write(folder.join("default.project.json"), project + "\n")?;
+    let project = folder.join("default.project.json");
+    for (file, contents) in [
+        (
+            rojo::first_build_file(&project),
+            first_build(name, template),
+        ),
+        (project, project_file(name)),
+    ] {
+        fs::write(file, serde_json::to_string_pretty(&contents)? + "\n")?;
+    }
     fs::write(
         folder.join(".gitignore"),
         "sourcemap.json\n*.rbxl.lock\n*.rbxlx.lock\n.env\n",
@@ -168,6 +186,7 @@ pub fn create(paths: &AppPaths, name: &str, template: Template) -> Result<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn a_new_project_is_a_rojo_project_with_valid_scripts() {
@@ -182,6 +201,21 @@ mod tests {
             let source = rojo::Source::parse(&folder.to_string_lossy()).unwrap();
             assert!(source.project_file(&paths).is_ok());
             assert!(create(&paths, &name, template).is_err(), "never overwrites");
+
+            // Rojo puts back what is in the synced project, so the map can't be there.
+            let read = |file: &Path| -> Value {
+                serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+            };
+            let synced = source.project_file(&paths).unwrap();
+            assert!(read(&synced)["tree"].get("Workspace").is_none());
+            let first = read(&rojo::first_build_file(&synced));
+            assert_eq!(
+                first["tree"]["ServerScriptService"],
+                read(&synced)["tree"]["ServerScriptService"]
+            );
+            let spawn = &first["tree"]["Workspace"]["SpawnLocation"]["$properties"];
+            assert_eq!(spawn["CFrame"][1], 0.5, "a place file has no Position");
+            assert!(spawn.get("Position").is_none());
             for (file, script) in template.scripts() {
                 assert!(full_moon::parse(script).is_ok(), "{file}");
             }

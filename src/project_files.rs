@@ -54,18 +54,19 @@ where
     Fut: Future<Output = std::result::Result<Value, String>>,
 {
     let project = rojo::serving_project(paths)?;
-    let outcome = match save_edit(paths, &project, edit, &studio).await {
-        Ok(outcome) => outcome,
+    let (outcome, new_folder) = match save_edit(paths, &project, edit, &studio).await {
+        Ok(saved) => saved,
         Err(e) => {
             tracing::warn!("Could not save the change in the project's files: {e:#}");
             return Some(json!({ "warning": format!("Changed only in Studio: {e:#}") }));
         }
     };
     if edit.before.is_none() && matches!(outcome, Outcome::Saved(_)) {
-        // Rojo adds its own copy of a new file, next to the script that is already there.
+        // Rojo adds its own copy of what is new on disk, next to what is already in Studio.
+        let twin = twin_to_drop(edit.path, new_folder.as_deref());
         for _ in 0..8 {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let answer = studio("drop_duplicate_script", json!({ "path": edit.path })).await;
+            let answer = studio("drop_duplicate_script", twin.clone()).await;
             if answer.map_or(true, |a| a["removed"] == json!(true)) {
                 break;
             }
@@ -74,12 +75,20 @@ where
     Some(outcome.describe())
 }
 
+/// The highest object that Rojo will add again, and where the script is inside it.
+fn twin_to_drop(script: &str, new_folder: Option<&str>) -> Value {
+    let top = new_folder.unwrap_or(script);
+    let inside = script.strip_prefix(top).unwrap_or_default();
+    json!({ "path": top, "script": inside.trim_start_matches('/') })
+}
+
+/// The outcome, and the highest folder that had to be created for it.
 async fn save_edit<F, Fut>(
     paths: &AppPaths,
     project: &Path,
     edit: ScriptEdit<'_>,
     studio: &F,
-) -> Result<Outcome>
+) -> Result<(Outcome, Option<String>)>
 where
     F: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = std::result::Result<Value, String>>,
@@ -87,16 +96,17 @@ where
     let sourcemap = rojo::sourcemap(paths, project)?;
     let outcome = save(project, &sourcemap, edit, false)?;
     let Outcome::MissingFolders(missing) = &outcome else {
-        return Ok(outcome);
+        return Ok((outcome, None));
     };
     // A folder on disk becomes a Folder in Studio, so anything else there would be replaced.
     for path in missing {
         let container = studio("get_instance", json!({ "path": path })).await;
         if container.map_or(true, |c| c["class_name"] != json!("Folder")) {
-            return Ok(outcome);
+            return Ok((outcome, None));
         }
     }
-    save(project, &sourcemap, edit, true)
+    let created = missing.first().cloned();
+    Ok((save(project, &sourcemap, edit, true)?, created))
 }
 
 fn save(
@@ -405,6 +415,18 @@ mod tests {
         assert!(!project.0.join("src/server/Shop").exists());
         project.save_with(&path, "ModuleScript", None, Some("x"), true);
         assert_eq!(project.read("src/server/Shop/Prices.luau"), "x");
+    }
+
+    #[test]
+    fn a_script_in_a_new_folder_has_the_whole_folder_as_its_twin() {
+        assert_eq!(
+            twin_to_drop("A/Shop/Pets/Prices", Some("A/Shop")),
+            json!({ "path": "A/Shop", "script": "Pets/Prices" })
+        );
+        assert_eq!(
+            twin_to_drop("A/Prices", None),
+            json!({ "path": "A/Prices", "script": "" })
+        );
     }
 
     #[test]

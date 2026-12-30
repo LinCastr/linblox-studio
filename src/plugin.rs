@@ -621,6 +621,19 @@ local function ensureParentPath(pathStr, createMissing)
 	return cur
 end
 
+-- Joins two copies of the same object, keeping everything that only the old one has.
+local function moveIntoTwin(old, new)
+	for _, ch in ipairs(old:GetChildren()) do
+		local twin
+		for _, other in ipairs(new:GetChildren()) do
+			if other.Name == ch.Name and other.ClassName == ch.ClassName then twin = other end
+		end
+		local same = twin and (ch:IsA("Folder") or (ch:IsA("LuaSourceContainer") and ch.Source == twin.Source))
+		if same then moveIntoTwin(ch, twin) else ch.Parent = new end
+	end
+	old:Destroy()
+end
+
 local function serializeValue(val)
 	local t = typeof(val)
 	if t == "string" or t == "number" or t == "boolean" then
@@ -1127,18 +1140,26 @@ local function handleRpcCommand(cmd)
 		return true, {{ redone = true }}, nil
 
 	elseif action == "drop_duplicate_script" then
-		-- Rojo adds its own copy of a script that was just saved to a file; keep only that one.
+		-- Rojo adds its own copy of what was just saved to the project's files; keep only that one.
 		local newest = resolveInstance(p.path)
 		if not newest or not newest.Parent then return false, nil, "Instance not found" end
 		local twins = {{}}
 		for _, ch in ipairs(newest.Parent:GetChildren()) do
-			if ch.Name == newest.Name and ch.ClassName == newest.ClassName and ch:IsA("LuaSourceContainer") then
+			if ch.Name == newest.Name and ch.ClassName == newest.ClassName then
 				table.insert(twins, ch)
 			end
 		end
-		local removed = #twins == 2 and twins[1].Source == twins[2].Source and #twins[1]:GetChildren() == 0
-		if removed then twins[1]:Destroy() end
-		return true, {{ removed = removed }}, nil
+		if #twins ~= 2 then return true, {{ removed = false }}, nil end
+		local mine, copy = twins[1], twins[2]
+		for _, seg in ipairs(splitPath(p.script)) do
+			mine = mine and mine:FindFirstChild(seg)
+			copy = copy and copy:FindFirstChild(seg)
+		end
+		-- Rojo may still be adding what is inside the folder.
+		local arrived = mine and copy and mine:IsA("LuaSourceContainer")
+			and copy.ClassName == mine.ClassName and copy.Source == mine.Source
+		if arrived then moveIntoTwin(twins[1], twins[2]) end
+		return true, {{ removed = arrived == true }}, nil
 
 	elseif action == "playtest_status" then
 		local RunService = game:GetService("RunService")
@@ -1209,14 +1230,38 @@ plugin.Unloading:Connect(function()
 	end
 end)
 
+-- The player's side of a playtest can't reach the network, so the server's side sends its lines.
+-- This object only exists in the running copy of the game, which Studio throws away on Stop.
+local CLIENT_LOGS = "LinbloxClientLogs"
+local RunService = game:GetService("RunService")
+local isPlayer = RunService:IsRunning() and RunService:IsClient() and not RunService:IsServer()
+if RunService:IsRunning() and RunService:IsServer() then
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = CLIENT_LOGS
+	remote.OnServerEvent:Connect(function(_, batch)
+		if type(batch) ~= "table" then return end
+		for _, entry in ipairs(batch) do
+			if type(entry) == "table" and #pendingLogs < 200 then
+				table.insert(pendingLogs, {{ level = tostring(entry.level), message = tostring(entry.message) }})
+			end
+		end
+	end)
+	remote.Parent = ReplicatedStorage
+end
+
 task.spawn(function()
 	while pluginAlive do
 		task.wait(1.2)
 		if not pluginAlive then break end
-		if #pendingLogs > 0 then
+		local remote = isPlayer and ReplicatedStorage:FindFirstChild(CLIENT_LOGS)
+		if #pendingLogs > 0 and (remote or not isPlayer) then
 			local batch = pendingLogs
 			pendingLogs = {{}}
 			pcall(function()
+				if remote then
+					remote:FireServer(batch)
+					return
+				end
 				HttpService:RequestAsync({{
 					Url = BRIDGE_URL .. "/studio/logs",
 					Method = "POST",
