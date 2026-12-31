@@ -22,6 +22,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.0" date="2026-12-31">
+      <description>
+        <p>Create a game and send it to GitHub, play it and get a list of its errors, compare two copies and bring back an old script, and update Wine with a way back.</p>
+      </description>
+    </release>
     <release version="0.10.0" date="2026-12-29">
       <description>
         <p>Open projects from GitHub, go back to copies of your game, review and undo what an AI assistant changed, check your game before publishing, and use the app in Brazilian Portuguese.</p>
